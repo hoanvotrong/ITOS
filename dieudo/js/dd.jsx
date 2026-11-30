@@ -19,7 +19,10 @@ const DD_SERVICES = [
 const ddSvc = (id) => DD_SERVICES.find(s => s.id === id) || DD_SERVICES[0];
 const DD_SERVICES_ON = DD_SERVICES.filter(s => !s.hidden);
 const DD_SERVICES_NEW = DD_SERVICES_ON.filter(s => ["bp", "icd"].includes(s.id)); /* tạo job: tạm bỏ Kho, Bãi container, Vận tải (11/11) */
-const ddUnit = (j) => !j ? "" : j.kind === "cont" ? "cont" : (j.unit || "tấn");
+const ddUnit = (j) => !j ? "" : j.kind === "cont" ? (ddHasThru(j) ? "lượt" : "cont") : (j.unit || "tấn");
+/* Cont nhập rồi xuất tính 2 lượt: 1 Gate In + 1 Gate Out (chốt 30/11) */
+const ddHasThru = (j) => (j.conts || []).some(c => (c.dir || j.contDir) === "thru") || !!(j.expectDir || {}).thru;
+const ddContLuot = (j) => (j.conts || []).reduce((t, c) => t + ((c.dir || j.contDir) === "thru" ? 2 : 1), 0);
 const DD_UNITS = ["tấn", "m³", "bao", "kiện", "phuy", "cuộn", "tấm", "chiếc", "chuyến"];
 /* Cách ghi nhận hàng rời (v2.5) */
 const DD_MEASURE = { scale: "Cân xe qua cầu cân", bill: "Số trên bill nhà máy", count: "Đếm (cuộn, tấm…)", hook: "Cân treo (cẩu nổi)", manual: "Nhập tay" };
@@ -72,25 +75,37 @@ const ddReadContFile = (file) => new Promise((resolve, reject) => {
   if (window.XLSX) return parse();
   const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; sc.onload = parse; sc.onerror = () => reject(new Error("Không tải được bộ đọc Excel")); document.head.appendChild(sc);
 });
-const DD_CONT_DIR = { direct: "Xuất thẳng (xe → sà lan)", export: "Xuất bãi (bãi → sà lan / ra cổng)", import: "Nhập lưu bãi" };
+const DD_CONT_DIR = { direct: "Xuất thẳng (xe → sà lan)", export: "Xuất bãi (bãi → sà lan / ra cổng)", import: "Nhập bãi (từ nơi khác về lưu bãi)", thru: "Nhập bãi → Xuất bãi (vào lưu bãi rồi xuất)" };
 const ddPrimaryGate = (j) => j.contDir === "import" ? "in" : "out";
 /* v2.5: hướng theo từng cont — một job có thể vừa nhập lưu bãi vừa xuất thẳng */
-const DD_DIR_SHORT = { direct: "xuất thẳng", export: "xuất bãi", import: "nhập lưu bãi" };
-const DD_DIR_ORDER = ["direct", "import", "export"];
-const DD_DIR_HINT = { direct: "Xe → sà lan, không hạ bãi. Tally bấm Gate Out khi cont lên sà lan.", import: "Tally bấm Gate In (cổng bộ hoặc dỡ sà lan), rồi hạ bãi. Bắt buộc có hãng tàu.", export: "Cont đã ở bãi. Tally bấm Gate Out khi lên sà lan hoặc ra cổng." };
+const DD_DIR_SHORT = { direct: "xuất thẳng", export: "xuất bãi", import: "nhập lưu bãi", thru: "nhập rồi xuất" };
+const DD_DIR_ORDER = ["direct", "import", "thru", "export"];
+/* Chọn hướng chỉ 3 mục (chốt 30/11): "nhập rồi xuất" = Nhập bãi + tick Xuất tiếp */
+const DD_DIR_PICK = ["direct", "export", "import"];
+const DD_DIR_LABEL = { direct: "Xuất thẳng", export: "Xuất bãi", import: "Nhập bãi" };
+/* Hướng từng cont: 1 ô chọn 4 hướng, mỗi hướng 1 màu (thay ô chọn 3 + tick "xuất tiếp") */
+const DD_DIR_ALL = ["direct", "export", "import", "thru"];
+const DD_DIR_UI = { direct: { t: "Xuất thẳng", c: "#2563eb" }, export: { t: "Xuất bãi", c: "#7c3aed" }, import: { t: "Nhập bãi", c: "#64748b" }, thru: { t: "Nhập → Xuất tiếp", c: "#ea580c" } };
+const ddDirStyle = (d) => { const c = (DD_DIR_UI[d] || DD_DIR_UI.import).c; return { color: c, background: `color-mix(in srgb, ${c} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 45%, transparent)`, fontWeight: 600 }; };
+const DdDirTag = ({ d }) => <span style={{ ...ddDirStyle(d), fontSize: 11.5, padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap", display: "inline-block" }}>{(DD_DIR_UI[d] || {}).t || d}</span>;
+const DdDirSel = ({ value, onChange, opts = DD_DIR_ALL, disabled }) => <select className="select" disabled={disabled} value={value} onChange={e => onChange(e.target.value)} style={{ ...ddDirStyle(value), height: 26, fontSize: 11.5, width: 136, paddingLeft: 6 }}>{opts.map(k => <option key={k} value={k} style={{ color: DD_DIR_UI[k].c }}>{DD_DIR_UI[k].t}</option>)}</select>;
+const ddDirBase = (d) => d === "thru" ? "import" : d;
+const DD_DIR_HINT = { direct: "Xe → sà lan, không hạ bãi. Tally bấm Gate Out khi cont lên sà lan.", import: "Tally bấm Gate In (cổng bộ hoặc dỡ sà lan), rồi hạ bãi. Bắt buộc có hãng tàu.", export: "Cont đã ở bãi. Tally bấm Gate Out khi lên sà lan hoặc ra cổng. Hệ thống đối chiếu với bãi.", thru: "Cùng job: Gate In → hạ bãi → Gate Out khi xuất. Tính 2 lượt; cont xong khi đã Gate Out." };
 /* Tiến độ theo hướng: tổng = max(số cont trong danh sách, số dự kiến) */
-const ddDirProgress = (j) => DD_DIR_ORDER.map(k => { const cs = (j.conts || []).filter(c => ddCDir(c, j) === k && !c.closedAs); const exp = (j.expectDir || {})[k] || 0; return { k, done: cs.filter(c => ddContDone(c, j)).length, n: cs.length, total: Math.max(cs.length, exp), exp }; }).filter(x => x.total > 0);
+const ddDirProgress = (j) => DD_DIR_ORDER.map(k => { const cs = (j.conts || []).filter(c => ddCDir(c, j) === k && !c.closedAs); const exp = (j.expectDir || {})[k] || 0; return { k, done: cs.filter(c => ddContDone(c, j)).length, inn: k === "thru" ? cs.filter(c => c.gin).length : null, n: cs.length, total: Math.max(cs.length, exp), exp }; }).filter(x => x.total > 0);
 const ddCDir = (c, j) => c.dir || j.contDir;
-const ddContGate = (c, j) => ddCDir(c, j) === "import" ? "in" : "out";
+const ddContGate = (c, j) => ddCDir(c, j) === "import" ? "in" : "out"; /* thru: Gate In là bước giữa, xong khi Gate Out */
+/* Cont đang chờ gate theo chiều g ("in" | "out") */
+const ddContWaits = (c, j, g) => { const d = ddCDir(c, j); return g === "in" ? (d === "import" || d === "thru") && !c.gin : (d === "thru" ? !!c.gin : d !== "import") && !c.gout; };
 const ddContDone = (c, j) => ddContGate(c, j) === "in" ? !!c.gin : !!c.gout;
 const ddDirCount = (j) => { const m = {}; (j.conts || []).forEach(c => { const d = ddCDir(c, j); m[d] = (m[d] || 0) + 1; }); return m; };
-const ddDirLabel = (j) => { const m = ddDirCount(j); const ks = Object.keys(m); if (ks.length <= 1) return DD_CONT_DIR[ks[0] || j.contDir]; return "Hỗn hợp: " + ["import", "direct", "export"].filter(k => m[k]).map(k => `${m[k]} ${DD_DIR_SHORT[k]}`).join(" · "); };
+const ddDirLabel = (j) => { const m = ddDirCount(j); const ks = Object.keys(m); if (ks.length <= 1) return DD_CONT_DIR[ks[0] || j.contDir]; return "Hỗn hợp: " + ["import", "thru", "direct", "export"].filter(k => m[k]).map(k => `${m[k]} ${DD_DIR_SHORT[k]}`).join(" · "); };
 /* Hãng tàu (v2.5) — danh mục dùng chung với lệnh hãng tàu */
 /* Hãng tàu (dd_catalog, kind = line) — hãng mới nhập trong job tự thêm vào danh mục */
 const DD_LINES = DD_BOOT.catalog.line;
 const DD_LINE_CODE = { MAEU: "Maersk", MSK: "Maersk", MAERSK: "Maersk", ONE: "ONE", CMA: "CMA CGM", CMDU: "CMA CGM", MSC: "MSC", MSCU: "MSC", COSCO: "COSCO", COS: "COSCO", EMC: "Evergreen", EVERGREEN: "Evergreen", WHL: "Wan Hai", "WAN HAI": "Wan Hai", YML: "Yang Ming", "YANG MING": "Yang Ming", HLC: "Hapag-Lloyd", HAPAG: "Hapag-Lloyd", TSL: "TS Lines", HDM: "HMM", HMM: "HMM", HDMU: "HMM", HYUNDAI: "HMM", OOCL: "OOCL", OOLU: "OOCL", ZIM: "ZIM", ZIMU: "ZIM", PIL: "PIL", PCIU: "PIL", SITC: "SITC", SITU: "SITC", KMTC: "KMTC", KMTU: "KMTC" };
 const ddLineFrom = (line) => { const U = line.toUpperCase(); const full = DD_LINES.find(n => U.includes(n.toUpperCase())); if (full) return full; const tk = U.split(/[\s,;\t]+/).find(t => DD_LINE_CODE[t]); return tk ? DD_LINE_CODE[tk] : null; };
-const ddDirToken = (t) => ({ XT: "direct", "XUẤT THẲNG": "direct", "XUAT THANG": "direct", XB: "export", "XUẤT BÃI": "export", NB: "import", "NHẬP BÃI": "import", "LƯU BÃI": "import", "NHẬP LƯU BÃI": "import" })[t] || null;
+const ddDirToken = (t) => ({ XT: "direct", "XUẤT THẲNG": "direct", "XUAT THANG": "direct", XB: "export", "XUẤT BÃI": "export", NB: "import", "NHẬP BÃI": "import", "LƯU BÃI": "import", "NHẬP LƯU BÃI": "import", NX: "thru", "NHẬP XUẤT": "thru", "NHAP XUAT": "thru", "NHẬP RỒI XUẤT": "thru" })[t] || null;
 /* Danh sách cont theo mẫu KHTH: STT · Mã Container · Mã ISO · Loại Cont · Hiện trạng · Khối lượng · Cảng đích ICD · Hãng Conts · Số seal · Thời gian · Số xe · Ghi chú */
 Object.assign(DD_ISO_MAP, { "45GP": "40HC", "42GP": "40GP", "22GP": "20GP", "45RT": "40RF", "22RT": "20RF", "45R0": "40RF", "22R0": "20RF" });
 /* Cont 45' thật: mã ISO bắt đầu bằng L (L5G1, L5GP…). 45G1 / 45GP là 40' cao (4 = dài 40', 5 = cao 9'6") → 40HC */
@@ -227,6 +242,32 @@ const ddContBusy = (no, dir, exceptId) => {
   }
   return null;
 };
+/* Đối chiếu bãi cho cont xuất bãi (chốt 30/11): chặn khi đã có lệnh hãng tàu lấy cont; còn lại cảnh báo.
+   o: { customer, line, type, fe (chỉ truyền khi dòng có ghi), list: Set số cont cùng danh sách } → { block, warns, loc, reg } */
+const ddYardOutCheck = (no, o = {}) => {
+  const reg = (window.DD_CONT_REG || {})[no], warns = [];
+  const ij = DD_JOBS.find(j => j.id !== o.except && j.kind === "cont" && !["closed", "cancelled"].includes(j.status) && (j.conts || []).some(c => c.no === no && !c.closedAs && ddCDir(c, j) === "import"));
+  if (ij) warns.push(`Đang thuộc job nhập ${ij.id} chưa đóng — nên tick "Xuất tiếp" ở job đó`);
+  if (!reg || !reg.inPort) return { block: null, warns: [...warns, "Chưa có trong bãi"], loc: null, reg: null };
+  let loc = reg.loc || "Chờ xếp bãi", block = null;
+  try {
+    if (reg.pos) {
+      loc = ydLocStr(reg.pos, reg);
+      const top = new Set(); for (let t = reg.pos.tier + 1; t <= YD_TIERS; t++) for (let k = 0; k < ydLen(reg); k++) { const n = ydAt(reg.pos.b, reg.pos.bay + k, reg.pos.lane, t); if (n && n !== no && !(o.list && o.list.has(n))) top.add(n); }
+      if (top.size) warns.push(`Bị đè: ${top.size} cont phía trên`);
+    }
+    const so = ydOutOrder(no); if (so) block = `Đã có ${(DD_SHIP_ORDER_TYPES[so.type] || {}).label || "lệnh hãng tàu"} ${so.id}`;
+    const lc = typeof ydOpenLc === "function" && ydOpenLc(no); if (lc) warns.push(`Đang có lệnh luân chuyển ${lc.id}`);
+  } catch (e) { /* màn chưa nạp module bãi */ }
+  const nm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (o.customer && reg.customer && reg.customer !== o.customer) warns.push(`Sổ bãi ghi khách ${ddCusShort(reg.customer)}`);
+  if (o.line && reg.line && reg.line !== "—" && nm(reg.line) !== nm(o.line)) warns.push(`Sổ bãi ghi hãng ${reg.line}`);
+  if (o.type && reg.type && reg.type !== o.type) warns.push(`Sổ bãi ghi loại ${reg.type}`);
+  if (o.fe && reg.fe && reg.fe !== o.fe) warns.push(`Sổ bãi ghi ${reg.fe === "F" ? "FCL" : "MTY"}`);
+  return { block, warns, loc, reg };
+};
+/* Danh sách xuất tiếp dán vào (cùng template Excel): số cont → cảng đích / hãng nếu có */
+const ddXtMap = (text) => { const m = {}; String(text || "").split(/\n/).map(x => x.replace(/\r/g, "")).filter(x => x.trim() && !ddIsHeaderLine(x)).forEach(line => { const p = ddParseCont(line); const no = ddContCheck(p.no).no || p.no; if (no) m[no] = { dest: p.dest, line: p.line }; }); return m; };
 const ddD = (s) => { const [d, m, y] = s.split("/").map(Number); return new Date(y, m - 1, d); };
 const ddFmt = (dt) => `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}/${dt.getFullYear()}`;
 const ddIso = (s) => s.split("/").reverse().join("-");
@@ -382,13 +423,17 @@ const DdJobNewScreen = ({ go }) => {
   const expSum = Object.values(expDir).reduce((t, v) => t + v, 0);
   const setG = (i, patch) => setF(s => ({ ...s, groups: s.groups.map((g, k) => k === i ? { ...g, ...patch } : g) }));
   const freeDirs = DD_DIR_ORDER.filter(k => !f.groups.some(g => g.dir === k));
-  const parsed = lines.filter(({ line }) => !ddIsHeaderLine(line)).map(({ line, sec, g }) => { const p = ddParseCont(line); const c = ddContCheck(p.no); const type = (f.types || {})[c.no] || p.type || f.contType; /* sửa loại từng cont ở bảng kiểm tra */ const fe = p.fe || f.contFe; const dir = (f.dirs || {})[c.no] || p.dirTok || sec; const ln = (f.lines || {})[c.no] ?? (p.line || (g.line || "").trim()); const seal = (f.seals || {})[c.no] ?? (p.seal || ""); const dest = (f.dests || {})[c.no] ?? (p.dest || (dir !== "import" ? (g.dest || "").trim().toUpperCase() : "") || ""); const r = { ...c, type, iso: p.iso, fe, wt: p.wt, dest, seal, dir, line: ln, cond: (f.conds || {})[c.no] ?? p.cond, booking: (f.bookings || {})[c.no] ?? p.booking }; if (!r.ok && /^Sai số kiểm tra/.test(r.why || "")) { r.ok = true; r.warn = r.why; r.why = null; } const busy = r.ok && ddContBusy(r.no, dir); if (busy) { r.ok = false; r.why = `Đang thuộc ${busy}`; } if (r.ok && dir === "import" && !ln) { r.ok = false; r.why = "Thiếu hãng tàu (cont nhập lưu bãi)"; r.noLine = true; } if (r.ok && dir !== "import" && !dest) { r.ok = false; r.why = "Thiếu cảng đích (cont xuất)"; r.noDest = true; } if (r.ok && fe === "F" && !seal) { r.noSeal = true; } return r; });
+  const expNos = new Set(lines.filter(({ line }) => !ddIsHeaderLine(line)).map(({ line, sec }) => { const p = ddParseCont(line); return ((f.dirs || {})[ddContCheck(p.no).no] || p.dirTok || sec) === "export" ? ddContCheck(p.no).no : null; }).filter(Boolean));
+  const xtMaps = new Map(f.groups.map(g => [g, g.dir === "import" && g.xtPart ? ddXtMap(g.xt) : {}]));
+  const parsed = lines.filter(({ line }) => !ddIsHeaderLine(line)).map(({ line, sec, g }) => { const p = ddParseCont(line); const c = ddContCheck(p.no); const xm = xtMaps.get(g)[c.no]; const dir = (f.dirs || {})[c.no] || p.dirTok || (xm ? "thru" : sec); const yr = dir === "export" ? (window.DD_CONT_REG || {})[c.no] : null; /* xuất bãi: dòng không ghi loại / F-E / hãng thì lấy theo sổ bãi */ const type = (f.types || {})[c.no] || p.type || yr?.type || f.contType; /* sửa loại từng cont ở bảng kiểm tra */ const fe = p.fe || yr?.fe || f.contFe; const ln = (f.lines || {})[c.no] ?? (p.line || xm?.line || (g.line || "").trim() || (yr?.line && yr.line !== "—" ? yr.line : "")); const seal = (f.seals || {})[c.no] ?? (p.seal || ""); const dest = (f.dests || {})[c.no] ?? (p.dest || xm?.dest || (dir !== "import" ? (g.dest || "").trim().toUpperCase() : "") || ""); const r = { ...c, type, iso: p.iso, fe, wt: p.wt, dest, seal, dir, line: ln, cond: (f.conds || {})[c.no] ?? p.cond, booking: (f.bookings || {})[c.no] ?? p.booking }; if (!r.ok && /^Sai số kiểm tra/.test(r.why || "")) { r.ok = true; r.warn = r.why; r.why = null; } const busy = r.ok && ddContBusy(r.no, dir); if (busy) { r.ok = false; r.why = `Đang thuộc ${busy}`; } if (r.ok && dir === "export") { const y = ddYardOutCheck(r.no, { customer: cus?.id, line: ln, type: (f.types || {})[c.no] || p.type, fe: p.fe, list: expNos }); r.loc = y.loc; if (y.block) { r.ok = false; r.why = y.block; } else if (y.warns.length) r.warn = [r.warn, ...y.warns].filter(Boolean).join(" · "); } if (r.ok && (dir === "import" || dir === "thru") && !ln) { r.ok = false; r.why = `Thiếu hãng tàu (cont ${DD_DIR_SHORT[dir]})`; r.noLine = true; } if (r.ok && dir !== "import" && dir !== "thru" && !dest) { r.ok = false; r.why = "Thiếu cảng đích (cont xuất)"; r.noDest = true; } if (r.ok && fe === "F" && !seal) { r.noSeal = true; } return r; });
   const dirCnt = {}; parsed.filter(c => c.ok).forEach(c => dirCnt[c.dir] = (dirCnt[c.dir] || 0) + 1);
   parsed.forEach((c, i) => { if (c.ok && parsed.findIndex(x => x.no === c.no) !== i) { c.ok = false; c.why = "Trùng trong danh sách"; } });
   const goodConts = parsed.filter(c => c.ok);
   const teu = goodConts.reduce((t, c) => t + (c.type.startsWith("4") ? 2 : 1), 0);
   const isCont = f.kind === "cont";
-  const qtyOk = isCont ? (parsed.length === 0 ? expSum > 0 : goodConts.length === parsed.length) : f.cargo.trim() && f.plan > 0;
+  /* cont trong danh sách xuất tiếp nhưng không có trong danh sách nhập của nhóm đó */
+  const xtMiss = f.groups.flatMap(g => { const has = new Set(lines.filter(x => x.g === g && !ddIsHeaderLine(x.line)).map(x => ddContCheck(ddParseCont(x.line).no).no)); return Object.keys(xtMaps.get(g)).filter(no => !has.has(no)); });
+  const qtyOk = isCont ? (parsed.length === 0 ? expSum > 0 && !xtMiss.length : goodConts.length === parsed.length && !xtMiss.length) : f.cargo.trim() && f.plan > 0;
   const minFrom = new Date(ddD(ddToday()).getTime() - 3 * 864e5);
   const fromTooOld = f.from && ddD(fromD) < minFrom;
   const valid = cus && qtyOk && f.from && f.to && ddD(fromD) <= ddD(toD) && !fromTooOld;
@@ -396,7 +441,7 @@ const DdJobNewScreen = ({ go }) => {
   const save = () => {
     const id = ddNextJobId();
     const job = { id, customer: cus.id, contract: f.contract || null, quote: f.contract ? null : (f.quote || null), service: f.service, kind: f.kind,
-      ...(isCont ? { contDir: (goodConts.length ? DD_DIR_ORDER.slice().sort((a, b) => (dirCnt[b] || 0) - (dirCnt[a] || 0))[0] : DD_DIR_ORDER.slice().sort((a, b) => (expDir[b] || 0) - (expDir[a] || 0))[0]), conts: goodConts.map(c => ({ no: c.no, type: c.type, iso: c.iso || null, fe: c.fe, wt: c.wt || null, dest: c.dest || null, seal: c.seal || null, cond: c.cond || null, booking: c.booking || null, dir: c.dir, line: c.line || null, status: "pending", warn: c.warn || null })), expect: goodConts.length ? null : expSum, expectDir: goodConts.length ? null : { direct: expDir.direct || 0, import: expDir.import || 0, export: expDir.export || 0 }, line: null, cargo: f.cargo.trim() || ((Object.keys(dirCnt).length > 1 || DD_DIR_ORDER.filter(k => expDir[k]).length > 1) ? "Container hỗn hợp" : (dirCnt.import || expDir.import) ? "Container nhập lưu bãi" : (dirCnt.direct || expDir.direct) ? "Container xuất thẳng" : "Container xuất bãi"), plan: goodConts.length || expSum }
+      ...(isCont ? { contDir: (goodConts.length ? DD_DIR_ORDER.slice().sort((a, b) => (dirCnt[b] || 0) - (dirCnt[a] || 0))[0] : DD_DIR_ORDER.slice().sort((a, b) => (expDir[b] || 0) - (expDir[a] || 0))[0]), conts: goodConts.map(c => ({ no: c.no, type: c.type, iso: c.iso || null, fe: c.fe, wt: c.wt || null, dest: c.dest || null, seal: c.seal || null, cond: c.cond || null, booking: c.booking || null, dir: c.dir, line: c.line || null, status: "pending", warn: c.warn || null })), expect: goodConts.length ? null : expSum, expectDir: goodConts.length ? null : { direct: expDir.direct || 0, import: expDir.import || 0, thru: expDir.thru || 0, export: expDir.export || 0 }, line: null, cargo: f.cargo.trim() || ((Object.keys(dirCnt).length > 1 || DD_DIR_ORDER.filter(k => expDir[k]).length > 1) ? "Container hỗn hợp" : (dirCnt.thru || expDir.thru) ? "Container nhập bãi rồi xuất" : (dirCnt.import || expDir.import) ? "Container nhập lưu bãi" : (dirCnt.direct || expDir.direct) ? "Container xuất thẳng" : "Container xuất bãi"), plan: goodConts.length ? goodConts.length + goodConts.filter(c => c.dir === "thru").length : expSum + (expDir.thru || 0) }
         : { cargo: f.cargo, unit: f.unit, plan: f.plan, measure: ddMeasureOpts(f.service, f.unit)[0] }), actual: 0,
       from: fromD, to: toD, location: f.location, yard: f.yard.trim(), vessel: f.vessel || "—", owner: f.owner, status: "planned", note: f.note,
       kdNotify: null };
@@ -496,30 +541,45 @@ const DdJobNewScreen = ({ go }) => {
                   <div className="field"><label>Mô tả hàng <span className="opt">— không bắt buộc</span></label><input className="input" value={f.cargo} onChange={e => set("cargo", e.target.value)} placeholder="VD: Container lạnh hàng thuỷ sản" /></div>
                 </div>
                 <div className="field"><label>Danh sách số container <span className="opt">— nhập từ file Excel của hãng tàu, hoặc dán mỗi dòng 1 cont kèm loại & F/E, rồi chọn hướng cho danh sách. Có thêm hướng khác thì bấm "Thêm danh sách cho hướng khác"</span></label>
-                  {f.groups.map((g, i) => { const n = parsed.filter(c => c.ok && c.dir === g.dir).length; const opts = DD_DIR_ORDER.filter(k => k === g.dir || !f.groups.some(x => x.dir === k)); return (
+                  {f.groups.map((g, i) => { const n = parsed.filter(c => c.ok && (c.dir === g.dir || (g.dir === "import" && c.dir === "thru" && xtMaps.get(g)[c.no]))).length; const taken = (k) => f.groups.some(x => x !== g && x.dir === k); const opts = DD_DIR_PICK.filter(k => k === ddDirBase(g.dir) || (k === "import" ? !(taken("import") && taken("thru")) : !taken(k))); return (
                     <div key={i} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: 12, marginBottom: 10, background: "var(--bg-canvas)" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                         <b style={{ fontSize: 13 }}>Danh sách {i + 1}{g.text.trim() ? ` · ${n} cont` : ""}</b>
                         {f.groups.length > 1 && <button className="btn btn-sm ghost" onClick={() => setF(s => ({ ...s, groups: s.groups.filter((_, k) => k !== i) }))}>Bỏ danh sách này</button>}
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12, alignItems: "start" }}>
                         <div>
-                          <textarea className="textarea mono" rows={7} value={g.text} onChange={e => setG(i, { text: e.target.value })} placeholder={"Dán các dòng copy từ file Excel danh sách cont (theo mẫu), hoặc mỗi dòng 1 số cont"} style={{ fontSize: 12.5 }} />
+                          <textarea className="textarea mono" rows={7} value={g.text} onChange={e => setG(i, { text: e.target.value })} placeholder={"Dán các dòng copy từ file Excel danh sách cont (theo mẫu), hoặc mỗi dòng 1 số cont"} style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }} />
                           <label className="btn btn-sm" style={{ cursor: "pointer", marginTop: 6 }}><Icon name="upload" size={12}/> Nhập từ Excel
                             <input type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} onChange={e => { const fl = e.target.files[0]; e.target.value = ""; if (!fl) return;
                               ddReadContFile(fl).then(ls => { setF(s => ({ ...s, groups: s.groups.map((x, k) => k === i ? { ...x, text: [x.text.trim(), ...ls].filter(Boolean).join("\n") } : x) })); flash(ls.length ? `Đã đọc ${ls.length} cont từ ${fl.name}` : `Không tìm thấy số cont trong ${fl.name}`); }).catch(err => flash(err.message)); }} />
                           </label>
+                          {g.dir === "import" && g.xtPart && (() => { const xm = xtMaps.get(g), nx = Object.keys(xm).length, miss = nx ? xtMiss.filter(no => xm[no]) : []; return <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dashed var(--line)" }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Cont sẽ xuất tiếp <span className="opt">— dán các cont trong danh sách trên sẽ xuất đi; để trống nếu chưa chốt</span></div>
+                            <textarea className="textarea mono" rows={4} style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }} value={g.xt || ""} onChange={e => setG(i, { xt: e.target.value })} placeholder="Mỗi dòng 1 cont (cùng mẫu Excel)" />
+                            <div className="row" style={{ gap: 8, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
+                              <label className="btn btn-sm" style={{ cursor: "pointer" }}><Icon name="upload" size={12}/> Nhập từ Excel
+                                <input type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} onChange={e => { const fl = e.target.files[0]; e.target.value = ""; if (!fl) return; ddReadContFile(fl).then(ls => { setF(s => ({ ...s, groups: s.groups.map((x, q) => q === i ? { ...x, xt: [(x.xt || "").trim(), ...ls].filter(Boolean).join("\n") } : x) })); flash(ls.length ? `Đã đọc ${ls.length} cont xuất tiếp từ ${fl.name}` : `Không tìm thấy số cont trong ${fl.name}`); }).catch(err => flash(err.message)); }} />
+                              </label>
+                              {nx > 0 && <span style={{ fontSize: 12 }}><b>{nx - miss.length}</b> cont xuất tiếp · {miss.length ? <span style={{ color: "var(--st-danger)" }}>{miss.length} lỗi — không có trong danh sách trên: {miss.slice(0, 5).join(", ")}{miss.length > 5 ? "…" : ""}</span> : "0 lỗi"}</span>}
+                            </div>
+                          </div>; })()}
                         </div>
                         <div>
                           <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Hướng của danh sách này</div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{opts.map(k => (
-                            <button key={k} onClick={() => setG(i, { dir: k })} style={{ textAlign: "left", padding: "8px 10px", borderRadius: "var(--r-sm)", cursor: "pointer", border: `1.5px solid ${g.dir === k ? "var(--brand-ink)" : "var(--line)"}`, background: g.dir === k ? "var(--bg-surface)" : "transparent" }}>
-                              <b style={{ fontSize: 12.5 }}>{g.dir === k ? "● " : "○ "}{DD_CONT_DIR[k]}</b><div className="muted" style={{ fontSize: 11 }}>{DD_DIR_HINT[k]}</div></button>))}</div>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
-                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Hãng tàu của danh sách {g.dir === "import" ? <span className="req">*</span> : <span className="opt">— không bắt buộc</span>}</div><input className="input" list="dd-lines" style={{ height: 32 }} value={g.line || ""} onChange={e => setG(i, { line: e.target.value })} placeholder="Chọn hoặc gõ hãng" /></div>
-                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Cảng đích của danh sách {g.dir !== "import" ? <span className="req">*</span> : <span className="opt">— bổ sung sau được</span>}</div><input className="input" style={{ height: 32 }} value={g.dest || ""} onChange={e => setG(i, { dest: e.target.value })} placeholder="VD: DNP" /></div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{opts.map(k => { const on = ddDirBase(g.dir) === k; return (<React.Fragment key={k}>
+                            <button onClick={() => { if (!on) setG(i, { dir: k === "import" && taken("import") ? "thru" : k }); }} style={{ textAlign: "left", padding: "7px 10px", borderRadius: "var(--r-sm)", cursor: "pointer", border: `1.5px solid ${on ? "var(--brand-ink)" : "var(--line)"}`, background: on ? "var(--bg-surface)" : "transparent" }}>
+                              <b style={{ fontSize: 12.5 }}>{on ? "● " : "○ "}{DD_DIR_LABEL[k]}</b>{on && <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{DD_DIR_HINT[g.dir]}</div>}</button>
+                            {k === "import" && on && (() => { const mode = g.dir === "thru" ? "all" : g.xtPart ? "part" : "none"; const dis = (m) => m === "all" ? taken("thru") : taken("import"); return <div className="row" style={{ gap: 8, alignItems: "center", padding: "0 0 2px 18px", fontSize: 12 }}>
+                              <b>Xuất tiếp:</b>
+                              <div className="seg-bar">{[["none", "Không"], ["all", "Tất cả"], ["part", "Một phần"]].map(([m, t]) => <button key={m} className={mode === m ? "on" : ""} disabled={dis(m) && mode !== m} title={dis(m) && mode !== m ? "Đã có danh sách khác cho hướng này" : ""} onClick={() => setG(i, m === "all" ? { dir: "thru" } : { dir: "import", xtPart: m === "part" })}>{t}</button>)}</div>
+                            </div>; })()}
+                          </React.Fragment>); })}</div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 10, alignItems: "end" }}>
+                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Hãng tàu {g.dir === "import" || g.dir === "thru" ? <span className="req">*</span> : <span className="opt" style={{ fontSize: 11 }}>(không bắt buộc)</span>}</div><input className="input" list="dd-lines" style={{ height: 32, width: "100%" }} value={g.line || ""} onChange={e => setG(i, { line: e.target.value })} placeholder="Chọn hoặc gõ hãng" /></div>
+                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Cảng đích {g.dir !== "import" && g.dir !== "thru" ? <span className="req">*</span> : <span className="opt" style={{ fontSize: 11 }}>(bổ sung sau được)</span>}</div><input className="input" style={{ height: 32, width: "100%" }} value={g.dest || ""} onChange={e => setG(i, { dest: e.target.value })} placeholder="VD: DNP" /></div>
                   </div>
-                  <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>Cột hãng tàu / cảng đích trong file, hoặc ô sửa từng cont ở bảng kiểm tra, sẽ ghi đè.</div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>Áp cho cả danh sách; cột hãng / cảng trong file sẽ ghi đè.</div>
                   {!g.text.trim() && <div className="row" style={{ gap: 6, marginTop: 8, fontSize: 12 }}><span className="muted">Chưa có danh sách? Số cont dự kiến</span><input className="input" type="number" min="0" style={{ width: 80, height: 28 }} value={g.exp || ""} onChange={e => setG(i, { exp: +e.target.value })} placeholder="0" /></div>}
                         </div>
                       </div>
@@ -538,14 +598,14 @@ const DdJobNewScreen = ({ go }) => {
                     <div style={{ fontSize: 12.5, margin: "10px 0 6px" }}><b>{goodConts.length}</b> cont hợp lệ · {teu} TEU · {DD_DIR_ORDER.filter(k => dirCnt[k]).map(k => `${dirCnt[k]} ${DD_DIR_SHORT[k]}`).join(" · ")}{parsed.some(c => c.noSeal) && <span style={{ color: "var(--st-warning)" }}> · {parsed.filter(c => c.noSeal).length} cont FCL chưa có seal (tạo được, bổ sung ở chi tiết job)</span>}{parsed.length > goodConts.length && <span style={{ color: "var(--st-danger)" }}> · {parsed.length - goodConts.length} dòng lỗi, sửa trước khi tạo</span>}</div>
                     <div style={{ border: "1px solid var(--line)", borderRadius: "var(--r-sm)", maxHeight: 260, overflow: "auto" }}>
                       <table className="tbl"><thead><tr><th>Số cont</th><th>ISO · loại</th><th>Hiện trạng</th><th style={{ textAlign: "right" }}>KL (t)</th><th>Cảng đích</th><th>Hãng tàu</th><th>Số seal</th><th>Tình trạng</th><th>Booking</th><th>Hướng</th><th>Kiểm tra</th></tr></thead>
-                        <tbody>{parsed.map((c, i) => <tr key={i}><td className="mono" style={{ fontSize: 12 }}>{c.no || "—"}</td><td style={{ fontSize: 12 }}>{c.iso && c.iso !== c.type ? <span className="muted">{c.iso} · </span> : ""}<select className="select" style={{ height: 26, fontSize: 11.5, width: 78 }} value={c.type} onChange={e => setF(s => ({ ...s, types: { ...(s.types || {}), [c.no]: e.target.value } }))}>{[...new Set([...DD_CONT_TYPES, c.type])].map(t => <option key={t} value={t}>{t}</option>)}</select></td><td style={{ fontSize: 12 }}>{c.fe === "E" ? "MTY · rỗng" : "FCL · có hàng"}</td><td className="mono" style={{ fontSize: 12, textAlign: "right" }}>{c.wt ?? "—"}</td><td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 72, borderColor: c.noDest ? "var(--st-danger)" : undefined }} value={c.dest || ""} placeholder={c.dir === "import" ? "—" : "bắt buộc"} onChange={e => setF(s => ({ ...s, dests: { ...(s.dests || {}), [c.no]: e.target.value.toUpperCase() } }))} /></td>
+                        <tbody>{parsed.map((c, i) => <tr key={i}><td className="mono" style={{ fontSize: 12 }}>{c.no || "—"}</td><td style={{ fontSize: 12 }}>{c.iso && c.iso !== c.type ? <span className="muted">{c.iso} · </span> : ""}<select className="select" style={{ height: 26, fontSize: 11.5, width: 78 }} value={c.type} onChange={e => setF(s => ({ ...s, types: { ...(s.types || {}), [c.no]: e.target.value } }))}>{[...new Set([...DD_CONT_TYPES, c.type])].map(t => <option key={t} value={t}>{t}</option>)}</select></td><td style={{ fontSize: 12 }}>{c.fe === "E" ? "MTY · rỗng" : "FCL · có hàng"}</td><td className="mono" style={{ fontSize: 12, textAlign: "right" }}>{c.wt ?? "—"}</td><td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 72, borderColor: c.noDest ? "var(--st-danger)" : undefined }} value={c.dest || ""} placeholder={c.dir === "import" ? "—" : c.dir === "thru" ? "thêm sau" : "bắt buộc"} onChange={e => setF(s => ({ ...s, dests: { ...(s.dests || {}), [c.no]: e.target.value.toUpperCase() } }))} /></td>
 
-                          <td><input className="input" list="dd-lines" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noLine ? "var(--st-danger)" : undefined }} value={c.line || ""} placeholder={c.dir === "import" ? "bắt buộc" : "—"} onChange={e => setF(s => ({ ...s, lines: { ...(s.lines || {}), [c.no]: e.target.value } }))} /></td>
+                          <td><input className="input" list="dd-lines" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noLine ? "var(--st-danger)" : undefined }} value={c.line || ""} placeholder={c.dir === "import" || c.dir === "thru" ? "bắt buộc" : "—"} onChange={e => setF(s => ({ ...s, lines: { ...(s.lines || {}), [c.no]: e.target.value } }))} /></td>
                           <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noSeal ? "var(--st-warning)" : undefined }} value={c.seal || ""} placeholder={c.fe === "F" ? "cont FCL cần seal" : "—"} onChange={e => setF(s => ({ ...s, seals: { ...(s.seals || {}), [c.no]: e.target.value } }))} /></td>
                           <td><input className="input" style={{ height: 26, fontSize: 11.5, width: 110 }} value={c.cond || ""} placeholder="VD: Tốt" onChange={e => setF(s => ({ ...s, conds: { ...(s.conds || {}), [c.no]: e.target.value } }))} /></td>
                           <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 120 }} value={c.booking || ""} placeholder="—" onChange={e => setF(s => ({ ...s, bookings: { ...(s.bookings || {}), [c.no]: e.target.value.toUpperCase().replace(/\s+/g, "") } }))} /></td>
-                          <td><select className="select" style={{ height: 26, fontSize: 11.5, width: 120 }} value={c.dir} onChange={e => setF(s => ({ ...s, dirs: { ...(s.dirs || {}), [c.no]: e.target.value } }))}>{DD_DIR_ORDER.map(k => <option key={k} value={k}>{DD_DIR_SHORT[k]}</option>)}</select></td>
-                          <td>{c.ok ? (c.warn ? <span className="badge warning" title={c.warn}>{c.warn} · vẫn nhận</span> : c.noSeal ? <span className="badge warning">FCL chưa có seal · bổ sung sau</span> : <span className="badge success">Hợp lệ</span>) : <span className="badge danger" title={c.why}>{c.why}</span>}</td></tr>)}</tbody></table>
+                          <td><DdDirSel value={c.dir} onChange={v => setF(s => ({ ...s, dirs: { ...(s.dirs || {}), [c.no]: v } }))} /></td>
+                          <td>{c.ok ? (c.warn ? <span className="badge warning" title={c.warn}>{c.warn} · vẫn nhận</span> : c.noSeal ? <span className="badge warning">FCL chưa có seal · bổ sung sau</span> : <span className="badge success">Hợp lệ</span>) : <span className="badge danger" title={c.why}>{c.why}</span>}{c.loc && <div className="muted mono" style={{ fontSize: 11, marginTop: 2 }}>Bãi: {c.loc}</div>}</td></tr>)}</tbody></table>
                     </div>
                   </>)}
                 </div>
@@ -693,11 +753,26 @@ const DdJobDetailScreen = ({ go, ctx }) => {
   const [extTo, setExtTo] = React.useState("");
   const [addText, setAddText] = React.useState("");
   const [addDir, setAddDir] = React.useState(null);
+  const [xtText, setXtText] = React.useState("");
   const live = ["planned", "running"].includes(j.status);
+  /* Xuất tiếp được chọn cả khi job đã tự Hoàn thành (nhập đủ rồi mới chốt cont xuất) — job mở lại Đang thực hiện */
+  const xtLive = live || j.status === "done";
+  const xtReopen = (by) => { if (j.status === "done" && !j.conts.every(x => x.closedAs || ddContDone(x, j))) { j.status = "running"; (j.log = j.log || []).unshift({ at: ddNow(), by, text: "Mở lại Đang thực hiện: có cont chuyển sang xuất tiếp" }); } };
+  /* Danh sách xuất tiếp (chốt 30/11): chỉ nhận cont nhập bãi của chính job; cont ngoài job thêm ở ô "Thêm cont vào job" */
+  const xtParsed = (() => { const seen = new Set(); return xtText.split(/\n/).map(x => x.replace(/\r/g, "")).filter(x => x.trim() && !ddIsHeaderLine(x)).map(line => {
+    const p = ddParseCont(line); const no = ddContCheck(p.no).no || p.no; const r = { no: no || line.trim().slice(0, 20), dest: p.dest, line: p.line };
+    if (seen.has(no)) { r.err = "Trùng trong danh sách"; return r; } seen.add(no);
+    const c = (j.conts || []).find(x => x.no === no); if (!c) { r.err = "Không thuộc job này"; return r; }
+    const d = ddCDir(c, j);
+    if (c.closedAs) r.err = `Đã đóng sớm (${c.closedAs})`; else if (c.gout) r.err = "Đã Gate Out"; else if (d === "thru") r.skip = "đã là xuất tiếp"; else if (d !== "import") r.err = `Cont ${DD_DIR_SHORT[d]} — không nhận`;
+    else if (c.gin) { const y = ddYardOutCheck(no, { except: j.id }); r.loc = y.loc; const w = [y.block, ...y.warns].filter(Boolean); if (w.length) r.warn = w.join(" · "); }
+    r.c = c; return r; }); })();
+  const xtOk = xtParsed.filter(x => !x.err && !x.skip);
   const hasRec = ddJobHasRec(j);
   const overdue = live && ddD(j.to) < ddD(ddToday());
   const left = j.kind === "cont" ? j.conts.filter(c => !ddContDone(c, j) && !c.closedAs) : [];
-  const addParsed = addText.split(/\n/).map(x => x.replace(/\r/g, "")).filter(x => x.trim() && !ddIsHeaderLine(x)).map(line => { const sec = addDir || j.contDir; const p = ddParseCont(line); const c = ddContCheck(p.no); if (!c.ok && /^Sai số kiểm tra/.test(c.why || "")) { c.ok = true; c.warn = c.why; } const dir = p.dirTok || sec; if (c.ok && j.conts.some(x => x.no === c.no)) { c.ok = false; c.why = "Đã có trong job"; } const busy = c.ok && ddContBusy(c.no, dir, j.id); if (busy) { c.ok = false; c.why = `Đang thuộc ${busy}`; } if (c.ok && dir !== "import" && !p.dest) { c.ok = false; c.why = "Thiếu cảng đích (cont xuất)"; } return { ...c, dir, type: p.type || "40GP", iso: p.iso, fe: p.fe || "F", wt: p.wt, dest: p.dest, seal: p.seal, line: p.line, cond: p.cond, booking: p.booking }; });
+  const addNos = new Set(addText.split(/\n/).map(x => ddContCheck(ddParseCont(x.replace(/\r/g, "")).no).no));
+  const addParsed = addText.split(/\n/).map(x => x.replace(/\r/g, "")).filter(x => x.trim() && !ddIsHeaderLine(x)).map(line => { const sec = addDir || j.contDir; const p = ddParseCont(line); const c = ddContCheck(p.no); if (!c.ok && /^Sai số kiểm tra/.test(c.why || "")) { c.ok = true; c.warn = c.why; } const dir = p.dirTok || sec; if (c.ok && j.conts.some(x => x.no === c.no)) { c.ok = false; c.why = "Đã có trong job"; } const busy = c.ok && ddContBusy(c.no, dir, j.id); if (busy) { c.ok = false; c.why = `Đang thuộc ${busy}`; } let yr = null; if (c.ok && dir === "export") { const y = ddYardOutCheck(c.no, { except: j.id, customer: j.customer, line: p.line || j.line, type: p.type, fe: p.fe, list: addNos }); yr = y.reg; c.loc = y.loc; if (y.block) { c.ok = false; c.why = y.block; } else if (y.warns.length) c.warn = [c.warn, ...y.warns].filter(Boolean).join(" · "); } if (c.ok && dir !== "import" && dir !== "thru" && !p.dest) { c.ok = false; c.why = "Thiếu cảng đích (cont xuất)"; } return { ...c, dir, type: p.type || yr?.type || "40GP", iso: p.iso, fe: p.fe || yr?.fe || "F", wt: p.wt, dest: p.dest, seal: p.seal, line: p.line || (yr?.line && yr.line !== "—" ? yr.line : null), cond: p.cond, booking: p.booking }; });
 
   const info = [
     { l: "Khách hàng", v: <span><b style={{ fontWeight: 500 }}>{cus.name}</b><div className="muted" style={{ fontSize: 11.5 }}>NV KD: {kdOwner.name}</div></span> },
@@ -792,17 +867,20 @@ const DdJobDetailScreen = ({ go, ctx }) => {
           {j.kind === "cont" && (
             <div className="card" style={{ marginBottom: 18 }}>
               <div className="card-head"><div><h3>Danh sách container</h3><div className="sub">Nhập: xong khi gate in · xuất: xong khi gate out · KHTH đổi được hướng cont chưa gate</div></div></div>
-              <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap" }}>{ddDirProgress(j).map(x => <div key={x.k} style={{ flex: "1 1 180px", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><b>{DD_CONT_DIR[x.k]}</b><span className="mono">{x.done}/{x.total}</span></div><div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6, overflow: "hidden" }}><div style={{ width: `${x.total ? Math.round(x.done / x.total * 100) : 0}%`, height: "100%", background: "var(--brand-ink)" }}></div></div>{x.exp > x.n && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>còn thiếu {x.exp - x.n} cont trong danh sách</div>}</div>)}</div>
+              <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap" }}>{ddDirProgress(j).map(x => <div key={x.k} style={{ flex: "1 1 180px", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><b>{DD_CONT_DIR[x.k]}</b><span className="mono">{x.done}/{x.total}</span></div><div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6, overflow: "hidden" }}><div style={{ width: `${x.total ? Math.round(x.done / x.total * 100) : 0}%`, height: "100%", background: "var(--brand-ink)" }}></div></div>{x.inn != null && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Đã nhập bãi {x.inn}/{x.total} · đã xuất {x.done}/{x.total}</div>}{x.exp > x.n && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>còn thiếu {x.exp - x.n} cont trong danh sách</div>}</div>)}</div>
               <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: "auto" }}><table className="tbl">
-                <thead><tr><th>Số cont</th><th style={{ width: 80 }}>Loại</th><th style={{ width: 54 }}>F/E</th><th style={{ width: 74 }}>Cảng đích</th><th style={{ width: 118 }}>Hướng</th><th>Xe</th><th style={{ width: 96 }}>Gate · tally</th><th style={{ width: 104 }}>Trạng thái</th></tr></thead>
+                <thead><tr><th>Số cont</th><th style={{ width: 80 }}>Loại</th><th style={{ width: 54 }}>F/E</th><th style={{ width: 74 }}>Cảng đích</th><th style={{ width: 146 }}>Hướng</th><th>Xe</th><th style={{ width: 96 }}>Gate · tally</th><th style={{ width: 104 }}>Trạng thái</th></tr></thead>
                 <tbody>{j.conts.map(c => (
                   <tr key={c.no}>
                     <td className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>{c.no.slice(0, 4)} {c.no.slice(4, 10)} {c.no.slice(10)}{(c.booking || c.cond) && <div className="muted" style={{ fontSize: 10.5, fontWeight: 400, fontFamily: "var(--font-sans)" }}>{[c.booking && "BKG " + c.booking, c.cond].filter(Boolean).join(" · ")}</div>}{c.fe === "F" && live && !c.gin && !c.gout ? <input className="input mono" style={{ display: "block", marginTop: 3, height: 24, fontSize: 11, width: 118, fontWeight: 400, borderColor: c.seal ? undefined : "var(--st-warning)" }} defaultValue={c.seal || ""} placeholder="số seal (FCL)" onBlur={e => { const v = e.target.value.trim().toUpperCase(); if (v === (c.seal || "")) return; log(`Seal ${c.no}: ${c.seal || "—"} → ${v || "—"}`); c.seal = v || null; refresh(); }} /> : c.seal && <div className="muted" style={{ fontSize: 11, fontWeight: 400 }}>seal {c.seal}</div>}{c.sealMismatch && <div style={{ fontSize: 11, fontWeight: 400, color: "var(--st-warning)" }}>khác kế hoạch ({c.sealPlan})</div>}</td><td style={{ fontSize: 12 }}>{c.type}<div className="muted" style={{ fontSize: 11 }}>{c.line || j.line || "—"}</div></td><td style={{ fontSize: 12 }}>{c.fe === "F" ? "FCL" : "MTY"}{c.wt ? <div className="muted mono" style={{ fontSize: 11 }}>{c.wt} t</div> : null}</td>
-                    <td>{live && !c.gout ? <input className="input mono" style={{ height: 26, fontSize: 11.5, width: 60, borderColor: ddCDir(c, j) !== "import" && !c.dest ? "var(--st-danger)" : undefined }} defaultValue={c.dest || ""} placeholder={ddCDir(c, j) === "import" ? "thêm sau" : "bắt buộc"} onBlur={e => { const v = e.target.value.trim().toUpperCase(); if (v === (c.dest || "")) return; log(`Cảng đích ${c.no}: ${c.dest || "—"} → ${v || "—"}`); c.dest = v || null; refresh(); }} /> : <span className="mono" style={{ fontSize: 12 }}>{c.dest || "—"}</span>}</td>
-                    <td>{c.gin || c.gout || j.status === "closed" ? <span style={{ fontSize: 12 }}>{DD_DIR_SHORT[ddCDir(c, j)]}</span> : <select className="select" style={{ height: 26, fontSize: 11.5, width: 108 }} disabled={!live} value={ddCDir(c, j)} onChange={e => { const from = ddCDir(c, j); c.dir = e.target.value; (j.log = j.log || []).unshift({ at: ddNow(), by: DD_ME.id, text: `Đổi hướng ${c.no}: ${DD_DIR_SHORT[from]} → ${DD_DIR_SHORT[c.dir]}` }); force(x => x + 1); }}>{Object.entries(DD_DIR_SHORT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}</td>
+                    <td>{live && !c.gout ? <input className="input mono" style={{ height: 26, fontSize: 11.5, width: 60, borderColor: !c.dest && (ddCDir(c, j) === "thru" ? c.gin : ddCDir(c, j) !== "import") ? "var(--st-danger)" : undefined }} defaultValue={c.dest || ""} placeholder={ddCDir(c, j) === "import" || (ddCDir(c, j) === "thru" && !c.gin) ? "thêm sau" : "bắt buộc"} onBlur={e => { const v = e.target.value.trim().toUpperCase(); if (v === (c.dest || "")) return; log(`Cảng đích ${c.no}: ${c.dest || "—"} → ${v || "—"}`); c.dest = v || null; refresh(); }} /> : <span className="mono" style={{ fontSize: 12 }}>{c.dest || "—"}</span>}</td>
+                    <td>{(() => { const d = ddCDir(c, j); const setDir = (to) => { if (to === d) return; c.dir = to; if (c.gin && !c.gout) { if (to === "import") Object.assign(c, { status: "done" }); else if (to === "thru") c.status = "pending"; } j.plan = Math.max(ddContLuot(j), j.expect || 0); (j.log = j.log || []).unshift({ at: ddNow(), by: DD_ME.id, text: `Đổi hướng ${c.no}: ${DD_DIR_SHORT[d]} → ${DD_DIR_SHORT[to]}` }); if (j.status === "done") xtReopen(DD_ME.id); else ddJobTouch(j, DD_ME.id); force(x => x + 1); };
+                      if (c.gout || j.status === "closed" || (c.gin && ddDirBase(d) !== "import")) return <DdDirTag d={d} />;
+                      if (c.gin || !live) return <DdDirSel value={d} opts={["import", "thru"]} disabled={!xtLive} onChange={setDir} />;
+                      return <DdDirSel value={d} onChange={setDir} />; })()}</td>
                     <td className="mono" style={{ fontSize: 12 }}>{c.truck || c.drvTruck || "—"}{c.drvPhoto ? <> <DdPhoto path={c.drvPhoto} inline label="📷" /></> : ""}</td>
                     <td style={{ fontSize: 11.5 }}>{[c.gin && "In ✓", c.gout && "Out ✓"].filter(Boolean).join(" · ") || "—"}{c.by && <div className="muted" style={{ fontSize: 11 }}>{ddPerson(c.by).short} · {c.at}</div>}</td>
-                    <td>{c.closedAs ? <span className="badge neutral">{c.closedAs}</span> : c.status === "done" ? <span className="badge success">{ddContGate(c, j) === "in" ? "Đã gate in" : "Đã gate out"}</span> : c.notInPort ? <span className="badge warning">Chưa gate in</span> : <span className="badge neutral">Chờ</span>}</td>
+                    <td>{c.closedAs ? <span className="badge neutral">{c.closedAs}</span> : c.status === "done" ? <span className="badge success">{ddContGate(c, j) === "in" ? "Đã gate in" : "Đã gate out"}</span> : ddCDir(c, j) === "thru" && c.gin ? <span className="badge info">Đã vào bãi · chờ xuất</span> : c.notInPort ? <span className="badge warning">Chưa gate in</span> : <span className="badge neutral">Chờ</span>}</td>
                   </tr>))}</tbody>
               </table></div>
               {!j.conts.length && <div className="muted" style={{ padding: "12px 16px", fontSize: 12.5 }}>Chưa có danh sách cont (dự kiến {j.expect || j.plan} cont). Bổ sung trước khi gửi lệnh ca.</div>}
@@ -810,11 +888,26 @@ const DdJobDetailScreen = ({ go, ctx }) => {
                 <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Thêm cont vào job</div>
                 <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
                   <textarea className="textarea mono" rows={3} style={{ fontSize: 12 }} value={addText} onChange={e => setAddText(e.target.value)} placeholder="Mỗi dòng 1 cont" />
-                  <div><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Hướng của các cont thêm</div><div className="seg-bar">{DD_DIR_ORDER.map(k => <button key={k} className={(addDir || j.contDir) === k ? "on" : ""} onClick={() => setAddDir(k)}>{DD_DIR_SHORT[k]}</button>)}</div></div>
+                  <div><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Hướng của các cont thêm</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{DD_DIR_ALL.map(k => { const on = (addDir || j.contDir) === k; return <button key={k} className="btn btn-sm" onClick={() => setAddDir(k)} style={on ? ddDirStyle(k) : { color: "var(--t-secondary)" }}>{on ? "● " : ""}{DD_DIR_UI[k].t}</button>; })}</div></div>
                 </div>
-                {addParsed.length > 0 && <div style={{ fontSize: 12, marginTop: 6 }}>{addParsed.map((c, i) => <span key={i} style={{ marginRight: 12 }}><span className="mono">{c.no}</span> {c.ok ? <span style={{ color: c.warn ? "var(--st-warning)" : "var(--st-success)" }}>{c.warn ? "cảnh báo số kiểm tra" : "hợp lệ"} · {DD_DIR_SHORT[c.dir]}</span> : <span style={{ color: "var(--st-danger)" }}>{c.why}</span>}</span>)}</div>}
-                <button className="btn primary btn-sm" style={{ marginTop: 8 }} disabled={!addParsed.length || addParsed.some(c => !c.ok)} onClick={() => { addParsed.forEach(c => j.conts.push({ no: c.no, type: c.type, iso: c.iso || null, fe: c.fe, wt: c.wt || null, dest: c.dest || null, seal: c.seal || null, cond: c.cond || null, booking: c.booking || null, dir: c.dir, line: c.line || j.line || null, status: "pending", warn: c.warn || null })); j.plan = Math.max(j.conts.length, j.expect || 0); log(`Thêm ${addParsed.length} cont: ${DD_DIR_ORDER.map(k => [k, addParsed.filter(c => c.dir === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${DD_DIR_SHORT[k]}`).join(", ")}`); setAddText(""); refresh(); flash(`Đã thêm ${addParsed.length} cont`); }}>Thêm {addParsed.length || ""} cont</button>
+                {addParsed.length > 0 && <div style={{ fontSize: 12, marginTop: 6 }}>{addParsed.map((c, i) => <span key={i} style={{ marginRight: 12 }}><span className="mono">{c.no}</span> {c.ok ? <span style={{ color: c.warn ? "var(--st-warning)" : "var(--st-success)" }}>{c.warn ? `${c.warn} · vẫn nhận` : "hợp lệ"} · {DD_DIR_SHORT[c.dir]}{c.loc ? ` · bãi ${c.loc}` : ""}</span> : <span style={{ color: "var(--st-danger)" }}>{c.why}</span>}</span>)}</div>}
+                <button className="btn primary btn-sm" style={{ marginTop: 8 }} disabled={!addParsed.length || addParsed.some(c => !c.ok)} onClick={() => { addParsed.forEach(c => j.conts.push({ no: c.no, type: c.type, iso: c.iso || null, fe: c.fe, wt: c.wt || null, dest: c.dest || null, seal: c.seal || null, cond: c.cond || null, booking: c.booking || null, dir: c.dir, line: c.line || j.line || null, status: "pending", warn: c.warn || null })); j.plan = Math.max(ddContLuot(j), j.expect || 0); log(`Thêm ${addParsed.length} cont: ${DD_DIR_ORDER.map(k => [k, addParsed.filter(c => c.dir === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${DD_DIR_SHORT[k]}`).join(", ")}`); setAddText(""); refresh(); flash(`Đã thêm ${addParsed.length} cont`); }}>Thêm {addParsed.length || ""} cont</button>
               </div>}
+              {xtLive && j.kind === "cont" && (() => { const xtHas = (j.conts || []).some(c => ddCDir(c, j) === "import" && !c.gout && !c.closedAs); return <div style={{ padding: "12px 16px", borderTop: "1px solid var(--line)", opacity: xtHas ? 1 : .6 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Danh sách xuất tiếp{!xtHas && <span className="muted" style={{ fontWeight: 400 }}> — job chưa có cont nhập bãi (thêm cont nhập bãi ở ô trên trước)</span>}</div>
+                <div className="muted" style={{ fontSize: 11.5, margin: "2px 0 6px" }}>Dán các cont nhập bãi của job này sẽ xuất đi — mỗi dòng 1 cont, kèm cảng đích / hãng tàu nếu có. Cont chưa có trong job thì thêm ở ô "Thêm cont vào job" (chọn Nhập → Xuất tiếp).</div>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <textarea className="textarea mono" rows={3} style={{ fontSize: 12, flex: 1 }} disabled={!xtHas} value={xtText} onChange={e => setXtText(e.target.value)} placeholder="Mỗi dòng 1 cont" />
+                  <label className="btn btn-sm" style={{ cursor: xtHas ? "pointer" : "not-allowed", whiteSpace: "nowrap" }}><Icon name="upload" size={12}/> Nhập từ Excel
+                    <input type="file" accept=".xlsx,.xls,.csv" disabled={!xtHas} style={{ display: "none" }} onChange={e => { const fl = e.target.files[0]; e.target.value = ""; if (!fl) return; ddReadContFile(fl).then(ls => { setXtText(t => [t.trim(), ...ls].filter(Boolean).join("\n")); flash(ls.length ? `Đã đọc ${ls.length} cont từ ${fl.name}` : `Không tìm thấy số cont trong ${fl.name}`); }).catch(err => flash(err.message)); }} />
+                  </label>
+                </div>
+                {xtParsed.length > 0 && <>
+                  <div style={{ fontSize: 12, marginTop: 6 }}><b>{xtOk.length}</b> cont sẽ chuyển sang xuất tiếp{xtParsed.some(x => x.skip) ? ` · ${xtParsed.filter(x => x.skip).length} đã có` : ""}{xtParsed.some(x => x.err) ? <span style={{ color: "var(--st-danger)" }}> · {xtParsed.filter(x => x.err).length} lỗi — sửa danh sách trước khi chuyển</span> : ""}</div>
+                  <div style={{ fontSize: 12, marginTop: 4, maxHeight: 180, overflow: "auto" }}>{xtParsed.map((x, k) => <div key={k}><span className="mono">{x.no}</span> <span style={{ color: x.err ? "var(--st-danger)" : x.skip ? "var(--t-secondary)" : x.warn ? "var(--st-warning)" : "var(--st-success)" }}>{x.err || x.skip || (x.warn ? `${x.warn} · vẫn nhận` : x.c.gin ? "đã vào bãi · sẽ chờ Gate Out" : "chưa gate in · sẽ nhập rồi xuất")}{x.loc ? ` · bãi ${x.loc}` : ""}{!x.err && !x.skip && x.dest ? ` · đi ${x.dest}` : ""}</span></div>)}</div>
+                </>}
+                <button className="btn primary btn-sm" style={{ marginTop: 8 }} disabled={!xtOk.length || xtParsed.some(x => x.err)} onClick={() => { xtOk.forEach(x => { const c = x.c; c.dir = "thru"; if (x.dest) c.dest = x.dest; if (x.line) c.line = x.line; if (c.gin && !c.gout) c.status = "pending"; }); j.plan = Math.max(ddContLuot(j), j.expect || 0); log(`Chuyển ${xtOk.length} cont sang xuất tiếp theo danh sách`); xtReopen(DD_ME.id); setXtText(""); refresh(); flash(`Đã chuyển ${xtOk.length} cont sang xuất tiếp`); }}>Chuyển {xtOk.length || ""} cont sang xuất tiếp</button>
+              </div>; })()}
             </div>
           )}
 
@@ -865,9 +958,9 @@ const DdJobDetailScreen = ({ go, ctx }) => {
               <div className="card-head"><h3>Chốt sản lượng</h3><DdBadge map={DD_JOB_STATUS} s={j.status} /></div>
               <div className="card-body" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}><span className="muted">Sản lượng thực tế</span><b className="mono">{ddQty(j.actual, ddUnit(j))} {ddUnit(j)}</b></div>
-                {j.kind === "cont" && (() => { const rows = DD_DIR_ORDER.map(k => { const cs = j.conts.filter(c => ddCDir(c, j) === k && !c.closedAs && ddContDone(c, j)); return { k, n: cs.length, teu: cs.reduce((t, c) => t + (String(c.type).startsWith("4") ? 2 : 1), 0), wt: cs.reduce((t, c) => t + (c.wt || 0), 0), fcl: cs.filter(c => c.fe === "F").length }; }).filter(r => r.n); return rows.length ? (
+                {j.kind === "cont" && (() => { const rows = DD_DIR_ORDER.map(k => { const cs = k === "thru" ? j.conts.filter(c => ddCDir(c, j) === k && c.gin).flatMap(c => c.gout ? [c, c] : [c]) : j.conts.filter(c => ddCDir(c, j) === k && !c.closedAs && ddContDone(c, j)); return { k, n: cs.length, teu: cs.reduce((t, c) => t + (String(c.type).startsWith("4") ? 2 : 1), 0), wt: cs.reduce((t, c) => t + (c.wt || 0), 0), fcl: cs.filter(c => c.fe === "F").length }; }).filter(r => r.n); return rows.length ? (
                   <div style={{ marginBottom: 10, border: "1px solid var(--line)", borderRadius: "var(--r-sm)" }}><div className="muted" style={{ fontSize: 11.5, padding: "6px 10px", borderBottom: "1px solid var(--line)" }}>Bàn giao theo hướng</div>
-                    {rows.map(r => <div key={r.k} style={{ padding: "6px 10px", borderTop: "1px dashed var(--line)" }}><div style={{ display: "flex", justifyContent: "space-between" }}><b>{DD_DIR_SHORT[r.k]}</b><span className="mono">{r.n} cont · {r.teu} TEU</span></div><div className="muted" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}><span>{r.fcl} FCL · {r.n - r.fcl} MTY</span><span className="mono">{ddQty(r.wt)} t</span></div></div>)}</div>) : null; })()}
+                    {rows.map(r => <div key={r.k} style={{ padding: "6px 10px", borderTop: "1px dashed var(--line)" }}><div style={{ display: "flex", justifyContent: "space-between" }}><b>{DD_DIR_SHORT[r.k]}</b><span className="mono">{r.n} {r.k === "thru" ? "lượt" : "cont"} · {r.teu} TEU</span></div><div className="muted" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}><span>{r.fcl} FCL · {r.n - r.fcl} MTY</span><span className="mono">{ddQty(r.wt)} t</span></div></div>)}</div>) : null; })()}
                 {j.kind === "cont" && j.conts.some(c => c.closedAs) && <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>Không tính {j.conts.filter(c => c.closedAs).length} cont đóng sớm.</div>}
                 {j.status === "done" && j.contract && (
                   <button className="btn primary" style={{ width: "100%" }} onClick={() => { j.status = "closed"; log("Chốt sản lượng & bàn giao Kế toán"); refresh(); flash("Đã chốt & bàn giao Kế toán"); }}><Icon name="check" size={13}/> Chốt & bàn giao Kế toán</button>
@@ -1258,4 +1351,4 @@ const DdModule = ({ onBack }) => {
   );
 };
 
-Object.assign(window, { ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });
+Object.assign(window, { ddContWaits, ddYardOutCheck, ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });

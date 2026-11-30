@@ -196,6 +196,8 @@ const DdSupplement = ({ inc, onDone }) => {
   const [newPlate, setNewPlate] = React.useState(inc.plate && !known ? inc.plate : "");
   const [cont, setCont] = React.useState("");
   const [ctype, setCtype] = React.useState("40GP");
+  /* hướng cont bổ sung: mặc định theo màn tally báo (Gate In → nhập bãi; Gate Out → hướng xuất của job) */
+  const [cdir, setCdir] = React.useState(() => inc.gate === "in" ? "import" : j && !["import", "thru"].includes(j.contDir) ? j.contDir : "export");
   if (!o || !j) return null;
   const kinds = ddVehKinds(j);
   const pool = DD_VEHICLES.filter(v => (kinds.includes(v.kind) || v.plate === inc.plate) && !o.vehicles.includes(v.plate));
@@ -209,8 +211,8 @@ const DdSupplement = ({ inc, onDone }) => {
     close(`Bổ sung phương tiện ${p} vào ${o.id}`); onDone(`Đã thêm ${p} vào ${o.id} — tally chọn được ngay`);
   };
   const addCont = () => {
-    j.conts.push({ no: chk.no, type: ctype, fe: "F", status: "pending" }); j.plan = j.conts.length;
-    close(`Bổ sung cont ${chk.no} (${ctype}) vào danh sách ${j.id}`); onDone(`Đã thêm ${chk.no} vào danh sách cont`);
+    j.conts.push({ no: chk.no, type: ctype, fe: "F", status: "pending", dir: cdir }); j.plan = Math.max(ddContLuot(j), j.expect || 0);
+    close(`Bổ sung cont ${chk.no} (${ctype} · ${DD_DIR_UI[cdir].t}) vào danh sách ${j.id}`); onDone(`Đã thêm ${chk.no} vào danh sách cont`);
   };
   return (
     <div style={{ padding: 12, border: "1px solid #F3C9C9", borderRadius: "var(--r-md)", background: "var(--st-danger-bg, #FDECEC)", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -222,6 +224,8 @@ const DdSupplement = ({ inc, onDone }) => {
             <input className="input mono" style={{ flex: 1 }} value={cont} onChange={e => setCont(e.target.value.toUpperCase())} placeholder="Số cont, VD TGHU9001005" />
             <select className="select" style={{ width: 86 }} value={ctype} onChange={e => setCtype(e.target.value)}>{DD_CONT_TYPES.map(t => <option key={t}>{t}</option>)}</select>
           </div>
+          <div><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Hướng{inc.gate ? ` — tally báo từ màn ${inc.gate === "in" ? "Gate In" : "Gate Out"}` : ""}</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{DD_DIR_ALL.map(k => <button key={k} className="btn btn-sm" onClick={() => setCdir(k)} style={cdir === k ? ddDirStyle(k) : { color: "var(--t-secondary)" }}>{cdir === k ? "● " : ""}{DD_DIR_UI[k].t}</button>)}</div>
+            {inc.gate && (inc.gate === "in") !== ddContWaits({ dir: cdir }, j, "in") && <div style={{ fontSize: 11.5, color: "var(--st-warning)", marginTop: 4 }}>Hướng này không hiện ở màn {inc.gate === "in" ? "Gate In" : "Gate Out"} của tally</div>}</div>
           {chk && <div style={{ fontSize: 11.5, color: chk.ok && !dupCont ? "var(--st-success)" : "var(--st-danger)" }}>{dupCont ? "Đã có trong danh sách" : chk.ok ? "Số cont hợp lệ" : chk.why}</div>}
           <button className="btn btn-sm primary" disabled={!chk || !chk.ok || dupCont} onClick={addCont}>Thêm cont & đóng sự cố</button>
         </>

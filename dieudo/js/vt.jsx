@@ -23,7 +23,7 @@ const DdTransportScreen = ({ go }) => {
   const drivers = DD_PEOPLE.filter(p => p.role === "Tài xế");
   const conts = Object.values(window.DD_CONT_REG || {}).filter(c => c.inPort);
   const inJob = form && form.type === "cont" && form.dir === "in" ? (DD_JOBS.find(j => j.id === form.job) || { conts: [] }) : null;
-  const inConts = inJob ? (inJob.conts || []).filter(c => ddCDir(c, inJob) === "import" && !c.gin) : [];
+  const inConts = inJob ? (inJob.conts || []).filter(c => ddContWaits(c, inJob, "in")) : [];
   const valid = form && form.from.trim() && form.to.trim() && form.truck && form.driver && (form.cont || form.cargo.trim()) && (!inJob || form.job);
   const save = () => {
     const id = ddNewId("VC");

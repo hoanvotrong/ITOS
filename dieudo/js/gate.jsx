@@ -334,7 +334,7 @@ const DdRiverScreen = ({ go, embed, onPick }) => {
                         background: c.status === "planned" ? "var(--bg-surface)" : st[2], color: c.status === "planned" ? "var(--t-primary)" : "#fff",
                         border: `2px ${c.status === "planned" ? "dashed" : "solid"} ${conf ? "#DC2626" : st[2]}`, boxShadow: sel === c.id ? "0 0 0 3px rgba(14,116,144,.3)" : "none", padding: "4px 8px", opacity: c.status === "departed" ? .55 : 1 }}>
                       <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{conf ? "⚠ " : ""}{c.barge}{c.op && c.op !== "vnl" ? " · ngoài" : ""}</div>
-                      <div style={{ fontSize: 11, whiteSpace: "nowrap", opacity: .9 }}>{j ? `${ddCusShort(j.customer)} · ${j.kind === "cont" ? (j.contDir === "export" ? "cont xuất" : "cont nhập") : j.cargo}` : "—"}</div>
+                      <div style={{ fontSize: 11, whiteSpace: "nowrap", opacity: .9 }}>{j ? `${ddCusShort(j.customer)} · ${j.kind === "cont" ? (Object.keys(ddDirCount(j)).length > 1 ? "cont hỗn hợp" : `cont ${DD_DIR_SHORT[j.contDir]}`) : j.cargo}` : "—"}</div>
                       <div className="mono" style={{ fontSize: 10.5, whiteSpace: "nowrap", opacity: .85 }}>{c.eta[1]} → {c.etd[0].slice(0, 5)} {c.etd[1]}</div>
                     </div>);
                 })}

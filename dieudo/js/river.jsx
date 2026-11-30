@@ -45,7 +45,9 @@ const rvCraneClash = (c, crane) => DD_CALLS.filter(x => x.id !== c.id && x.statu
 const rvCallOf = (i) => i.call || (DD_ORDERS.find(o => o.id === i.order) || {}).call || null;
 const rvIncOf = (c) => DD_INCIDENTS.filter(i => rvCallOf(i) === c.id);
 const rvContsOf = (c) => (c.conts || []).map(no => { const j = DD_JOBS.find(x => x.id === c.job); const jc = j && j.conts && j.conts.find(x => x.no === no); return jc || { no, type: (DD_CONT_REG[no] || {}).type || "40GP", fe: (DD_CONT_REG[no] || {}).fe || "F", status: "pending", extra: true }; });
-const rvDir = (c) => { const j = DD_JOBS.find(x => x.id === c.job); return j && j.kind === "cont" ? (j.contDir === "import" ? "in" : "out") : null; };
+/* chiều của từng cont trên sà lan: dỡ (nhập bãi, nhập rồi xuất chưa gate in) · xếp (còn lại) */
+const rvContG = (jc, j) => { const d = jc ? ddCDir(jc, j) : j.contDir; return d === "import" || (d === "thru" && !(jc && jc.gin)) ? "in" : d === "direct" ? "direct" : "out"; };
+const rvDir = (c) => { const j = DD_JOBS.find(x => x.id === c.job); if (!j || j.kind !== "cont") return null; const nos = (c.conts && c.conts.length ? c.conts : (j.conts || []).map(x => x.no)); const gs = new Set(nos.map(no => rvContG((j.conts || []).find(x => x.no === no), j) === "in" ? "in" : "out")); return gs.size > 1 ? "mix" : gs.has("in") ? "in" : "out"; };
 const rvCutoff = (c) => rvH(c.eta) - RV_CUTOFF_H;
 const rvLocked = (c) => rvH(rvNow()) >= rvCutoff(c) && !c.unlock;
 const rvTeu = (nos) => nos.reduce((s, no) => s + (((DD_CONT_REG[no] || {}).type || "40").startsWith("4") ? 2 : 1), 0);
@@ -91,7 +93,7 @@ const rvLists = (c) => {
   if (!j) return { dis: [], load: [], bulk: null, j };
   if (j.kind !== "cont") return { dis: [], load: [], bulk: `${j.cargo} · ${ddQty(j.actual)}/${ddQty(j.plan)} ${ddUnit(j)}`, j };
   const cs = rvContsOf(c);
-  const isIn = (x) => { const jc = (j.conts || []).find(y => y.no === (x.no || x)); return (jc ? ddCDir(jc, j) : j.contDir) === "import"; };
+  const isIn = (x) => { const jc = (j.conts || []).find(y => y.no === (x.no || x)); const d = jc ? ddCDir(jc, j) : j.contDir; return d === "import" || (d === "thru" && !(jc && jc.gin)); };
   return { dis: cs.filter(isIn), load: cs.filter(x => !isIn(x)), bulk: null, j };
 };
 
@@ -175,8 +177,9 @@ const DdRiverGateScreen = ({ go }) => {
     const gates = (window.DD_GATE_LOG || []).filter(g => g.call === c.id || (g.ch === "river" && g.job === c.job && (c.conts || []).includes(g.no)));
     const incs = rvIncOf(c);
     /* sẵn sàng: dùng sổ cont tại cảng (Gate In/Out) + vị trí bãi (Bãi container) + danh sách cont của job */
-    const chk = (no) => { const reg = DD_CONT_REG[no]; const inJob = L.j && L.j.conts && L.j.conts.some(x => x.no === no);
-      if (dir === "out") { if (!reg || !reg.inPort) return ["var(--st-danger)", "Chưa có trong cảng"]; if (!reg.pos) return ["var(--st-warning)", "Chờ xếp bãi"]; return inJob ? ["var(--st-success)", `Sẵn sàng · ${reg.loc}`] : ["var(--st-warning)", `Không thuộc job · ${reg.loc}`]; }
+    const chk = (no) => { const reg = DD_CONT_REG[no]; const jc = L.j && L.j.conts && L.j.conts.find(x => x.no === no); const inJob = !!jc; const g = L.j && L.j.kind === "cont" ? rvContG(jc, L.j) : dir;
+      if (g === "direct") return inJob ? ["var(--st-success)", "Sẵn sàng · xuất thẳng"] : ["var(--st-warning)", "Không thuộc job"];
+      if (g === "out") { if (!reg || !reg.inPort) return ["var(--st-danger)", "Chưa có trong cảng"]; if (!reg.pos) return ["var(--st-warning)", "Chờ xếp bãi"]; return inJob ? ["var(--st-success)", `Sẵn sàng · ${reg.loc}`] : ["var(--st-warning)", `Không thuộc job · ${reg.loc}`]; }
       if (reg && reg.inPort) return ["var(--st-danger)", "Đã có trong cảng"]; return inJob ? ["var(--st-success)", "Sẵn sàng dỡ"] : ["var(--st-warning)", "Không thuộc job"]; };
     const notReady = (c.conts || []).filter(no => { const x = rvContsOf(c).find(y => y.no === no); return x && x.status !== "done" && chk(no)[0] === "var(--st-danger)"; });
     return (
@@ -204,7 +207,7 @@ const DdRiverGateScreen = ({ go }) => {
           </div>
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <div className="muted" style={{ fontSize: 11.5 }}>Danh sách {dir === "in" ? "dỡ xuống bãi" : dir === "out" ? "xếp lên sà lan" : "hàng"} {L.j ? <a style={{ cursor: "pointer", color: "var(--brand-ink)" }} onClick={() => go("dd-job-detail", { id: L.j.id })}>· từ {L.j.id}</a> : "· chưa gắn job"}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>Danh sách {dir === "in" ? "dỡ xuống bãi" : dir === "out" ? "xếp lên sà lan" : dir === "mix" ? "dỡ & xếp" : "hàng"} {L.j ? <a style={{ cursor: "pointer", color: "var(--brand-ink)" }} onClick={() => go("dd-job-detail", { id: L.j.id })}>· từ {L.j.id}</a> : "· chưa gắn job"}</div>
               {dir && <span style={{ fontSize: 11.5, color: locked ? "var(--st-danger)" : "var(--t-tertiary)" }}>{locked ? `Đã chốt (${rvFmt(rvFromH(rvCutoff(c)))})` : `Chốt lúc ${rvFmt(rvFromH(rvCutoff(c)))}`}</span>}
             </div>
             {L.bulk && <div style={{ marginTop: 4 }}>Hàng rời: <b>{L.bulk}</b></div>}
