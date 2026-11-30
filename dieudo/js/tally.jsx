@@ -82,6 +82,8 @@ const TlPhone = ({ me, offline, onChange }) => {
   const [bill, setBill] = React.useState(""); /* số bill / phiếu của nhà máy (cách ghi nhận "bill") */
   const [np, setNp] = React.useState({ plate: "", owner: "" }); /* xe ngoài danh sách: tally tự nhập biển */
   const [vq, setVq] = React.useState(""); /* tìm biển số ở bước chọn xe */
+  const [hq, setHq] = React.useState(""); /* tìm lệnh ca ở trang chủ */
+  const [showDone, setShowDone] = React.useState(false);
   React.useEffect(() => { setVq(""); }, [st.s]);
   /* Lọc biển số: bỏ khoảng trắng / chấm / gạch, khớp một phần (VD gõ "611" ra 43C-611.08) */
   const vehHit = (plates) => { const q = tlPlateKey(vq); return q ? plates.filter(p => tlPlateKey(p).includes(q)) : plates; };
@@ -155,28 +157,60 @@ const TlPhone = ({ me, offline, onChange }) => {
   const Pad = () => <div className="tl-pad">{["1", "2", "3", "4", "5", "6", "7", "8", "9", dec ? "," : "", "0", "⌫"].map((k, i) => k ? <button key={k} onClick={() => press(k)}>{k}</button> : <span key={i}></span>)}</div>;
   let body;
 
-  /* ---------- HOME ---------- */
+  /* ---------- HOME ----------
+     Lệnh ngày trước chưa kết ca: nhóm riêng trên cùng (nhắc kết ca).
+     Lệnh hôm nay: Đang làm (thẻ lớn) → Chưa bắt đầu (dòng gọn, chia theo ca, lệnh MỚI lên đầu mỗi ca) → Đã kết ca (thu gọn).
+     Nhiều lệnh (> 5): hiện ô tìm theo khách hàng / hàng / mã job / mã lệnh. */
   if (st.s === "home") {
-    const list = today;
+    const key = (ord) => { const j = DD_JOBS.find(x => x.id === ord.job) || {}; return ddNoAcc([ord.id, j.id, ddCusShort(j.customer), j.cargo, j.kind === "cont" ? "cont" : "", ddLoc(j)].join(" ")); };
+    const k = ddNoAcc(hq.trim());
+    const list = k ? today.filter(o => key(o).includes(k)) : today;
+    const td = ddToday();
+    const prev = list.filter(o => o.date !== td).sort((a, b) => ddD(a.date) - ddD(b.date) || a.shift - b.shift);
+    const cur = list.filter(o => o.date === td);
+    const run = cur.filter(o => o.status === "running");
+    const wait = cur.filter(o => o.status !== "running" && o.status !== "done");
+    const waitBy = [...new Set(wait.map(o => o.shift))].sort((a, b) => a - b).map(sh => [sh, wait.filter(o => o.shift === sh).sort((a, b) => (a.ack.includes(me.id) ? 1 : 0) - (b.ack.includes(me.id) ? 1 : 0))]);
+    const done = cur.filter(o => o.status === "done");
+    const title = (j) => `${ddCusShort(j.customer)} · ${j.kind === "cont" ? `Cont ${Object.keys(ddDirCount(j)).length > 1 ? "hỗn hợp" : DD_DIR_SHORT[j.contDir]}` : j.cargo}`;
+    const caLbl = (ord) => `${DD_SHIFTS[ord.shift - 1] ? DD_SHIFTS[ord.shift - 1].label : "Ca " + ord.shift} · ${ord.date.slice(0, 5)}`;
+    const Item = ({ ord }) => { const j = DD_JOBS.find(x => x.id === ord.job) || {}; const isNew = !ord.ack.includes(me.id); return (
+      <button className={`tl-item ${ord.status === "done" ? "done" : ""}`} onClick={() => openOrder(ord)}>
+        <div><b>{title(j)}</b><div className="tl-muted">{ord.date !== td || ord.status === "done" ? `${caLbl(ord)} · ` : ""}{ord.job} · {ddLoc(j)}</div></div>
+        {isNew && ord.status !== "done" ? <span className="tl-new">MỚI</span> : ord.status === "running" ? <span className="tl-live">● Đang ca</span> : <span className="tl-chev">›</span>}
+      </button>); };
     body = (<>
       <div className="tl-hello">
         <div style={{ fontSize: 13, opacity: .8 }}>Xin chào</div>
         <div style={{ fontSize: 19, fontWeight: 700 }}>{me.name}</div>
         <div style={{ fontSize: 12.5, opacity: .85, marginTop: 2 }}>{me.role} · {window.ddVnNow().weekday} {ddToday()}</div>
+        <div className="tl-hsum"><span><b>{today.filter(o => o.status === "running").length}</b> đang làm</span><span><b>{today.filter(o => o.status !== "running" && o.status !== "done").length}</b> chưa bắt đầu</span><span><b>{today.filter(o => o.status === "done").length}</b> đã kết</span></div>
       </div>
-      <div className="tl-muted" style={{ padding: "10px 16px 0" }}>Ca của tôi · hôm nay ({today.length})</div>
       <div className="tl-scroll">
-        {list.length === 0 && <div className="tl-empty">Chưa có lệnh ca nào</div>}
-        {list.map(ord => { const j = DD_JOBS.find(x => x.id === ord.job); const isNew = !ord.ack.includes(me.id); const cur = ord.status === "running"; return (
-          <button key={ord.id} className={`tl-card ${cur ? "cur" : ""}`} onClick={() => openOrder(ord)}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="tl-pill">{DD_SHIFTS[ord.shift - 1].label} · {ord.date.slice(0, 5)}</span>
-              {ord.status === "done" ? <span className="tl-muted">Đã kết ca</span> : isNew ? <span className="tl-new">MỚI</span> : cur ? <span className="tl-live">● Đang ca</span> : <span className="tl-muted">Chưa bắt đầu</span>}
-            </div>
-            <div className="tl-big">{ddCusShort(j.customer)} · {j.kind === "cont" ? `Cont ${Object.keys(ddDirCount(j)).length > 1 ? "hỗn hợp" : DD_DIR_SHORT[j.contDir]}` : j.cargo}</div>
+        {today.length > 5 && <div className="tl-search"><span>🔍</span><input className="tl-qin" style={{ fontFamily: "inherit", letterSpacing: 0, fontWeight: 600, fontSize: 16 }} inputMode="search" autoComplete="off" placeholder="Tìm khách hàng, hàng, mã job…" value={hq} onChange={e => setHq(e.target.value)} />{hq && <button onClick={() => setHq("")}>✕</button>}</div>}
+        {today.length === 0 && <div className="tl-empty">Chưa có lệnh ca nào</div>}
+        {today.length > 0 && list.length === 0 && <div className="tl-empty">Không có lệnh khớp "{hq}"</div>}
+        {prev.length > 0 && <div className="tl-prev">
+          <div className="tl-sect" style={{ color: "#B45309", margin: "0 2px 6px" }}>Ngày trước · chưa kết ca · {prev.length}</div>
+          <div style={{ fontSize: 12.5, color: "#92400E", margin: "0 2px 8px" }}>Mở lệnh để kết ca, hoặc báo KHTH nếu ca này không làm.</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{prev.map(ord => <Item key={ord.id} ord={ord} />)}</div>
+        </div>}
+        {(prev.length > 0 && cur.length > 0) && <div className="tl-sect" style={{ marginTop: 6, color: "#0F172A" }}>Hôm nay · {td.slice(0, 5)}</div>}
+        {run.length > 0 && <div className="tl-sect">Đang làm · {run.length}</div>}
+        {run.map(ord => { const j = DD_JOBS.find(x => x.id === ord.job) || {}; return (
+          <button key={ord.id} className="tl-card cur" onClick={() => openOrder(ord)}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span className="tl-pill">{caLbl(ord)}</span><span className="tl-live">● Đang ca</span></div>
+            <div className="tl-big">{title(j)}</div>
             <div className="tl-muted">{ddSvc(j.service).label} · {ddLoc(j)}</div>
             <div className="tl-muted">Mục tiêu ca: <b>{ord.target > 0 ? ddTargetTxt(ord, ddUnit(j)) : "chưa đặt"}</b></div>
           </button>); })}
+        {wait.length > 0 && <div className="tl-sect">Chưa bắt đầu · {wait.length}{wait.some(o => !o.ack.includes(me.id)) && <span style={{ color: "#DC2626" }}>{wait.filter(o => !o.ack.includes(me.id)).length} mới</span>}</div>}
+        {waitBy.map(([sh, os]) => <React.Fragment key={sh}>
+          <div className="tl-sub2">{DD_SHIFTS[sh - 1] ? DD_SHIFTS[sh - 1].label : "Ca " + sh}{DD_SHIFTS[sh - 1] && DD_SHIFTS[sh - 1].time ? ` · ${DD_SHIFTS[sh - 1].time}` : ""} · {os.length} lệnh</div>
+          {os.map(ord => <Item key={ord.id} ord={ord} />)}
+        </React.Fragment>)}
+        {done.length > 0 && <button className="tl-more" onClick={() => setShowDone(v => !v)}>{showDone ? "Ẩn" : "Xem"} {done.length} ca đã kết {showDone ? "▴" : "▾"}</button>}
+        {showDone && done.map(ord => <Item key={ord.id} ord={ord} />)}
       </div>
     </>);
   }
@@ -201,38 +235,29 @@ const TlPhone = ({ me, offline, onChange }) => {
           <div className="tl-chips">{ddCranes(o).map(e => { const d = DD_INCIDENTS.find(i => i.order === o.id && i.eq === e && (ddIncDown(i) || {}).open); return <button key={e} className={o.curEq === e ? "on" : ""} disabled={o.status === "done"} onClick={() => { o.curEq = e; onChange(); go("order", { order: o.id }); }}>{e}{d ? " · đang dừng" : ""}</button>; })}</div>
         </div>}
         {o.status === "done" && <div className="tl-note" style={{ background: "#E2E8F0" }}>Ca đã kết lúc {o.endAt.slice(-5)} — không ghi thêm. Mã tài xế của ca đã hết hiệu lực.</div>}
-        <div className="tl-info">
-          <div><span>{job.kind === "cont" ? "Hướng" : "Hàng"}</span><b>{job.kind === "cont" ? ddDirLabel(job) : `${job.cargo} · ${unit}`}</b></div>
-          {job.kind !== "cont" && <div><span>Ghi nhận</span><b>{DD_MEASURE[ddMeasure(job)]}</b></div>}
-          <div><span>Vị trí</span><b>{ddLoc(job)}</b></div>
-          {o.vehicles.length > 0 && <div><span>Xe của ca</span><b>{o.vehicles.length} xe{o.vehicles.filter(p => ddVeh(p).ext).length ? ` · ${o.vehicles.filter(p => ddVeh(p).ext).length} xe ngoài` : ""}</b></div>}
-          <div><span>Thiết bị</span><b>{o.equip.join(", ")}</b></div>
-          <div><span>Tài khoản</span><b>{o.tally.map(t => ddPerson(t).name).join(", ")}</b></div>
-        </div>
         {o.status === "done" ? null : mode === "bulk" ? (
           <button className="tl-main" onClick={() => { setQ(""); setPad(""); go("veh", { order: o.id }); }}>
             + GHI NHẬN {ddMeasure(job) === "scale" ? "XE QUA CẦU CÂN" : "XE / PHƯƠNG TIỆN"}
             <small>{{ scale: "Chọn xe → nhập lần 1, lần 2 theo phiếu cân", hook: "Chọn sà lan → nhập số cân treo", count: `Chọn phương tiện → nhập số ${unit}`, manual: `Chọn biển số → nhập ${unit}` }[ddMeasure(job)]}</small>
           </button>
-        ) : (<>
-          <div className="tl-row2" style={{ marginTop: 4 }}>
+        ) : (
+          <div className="tl-row2">
             <button className="tl-main" style={{ margin: 0, background: "#16A34A" }} onClick={() => { setQ(""); go("cont", { order: o.id, dir: "in" }); }}>GATE IN<small>Cont vào lưu tại VNL</small></button>
             <button className="tl-main" style={{ margin: 0 }} onClick={() => { setQ(""); go("cont", { order: o.id, dir: "out" }); }}>GATE OUT<small>Cont rời VNL</small></button>
           </div>
-          <button className="tl-sec" style={{ width: "100%", height: 52, marginTop: 10 }} onClick={() => { setYq(""); go("yard", { order: o.id, tab: "place" }); }}>▦ Bãi cont · hạ bãi / đảo chuyển ({Object.values(window.DD_CONT_REG || {}).filter(c => c.inPort && !c.pos).length} chưa có vị trí)</button>
-        </>)}
-        <div className="tl-row2">
-          <button className="tl-sec" onClick={() => go("records", { order: o.id })}>Bản ghi ca ({recs.length})</button>
-          <button className="tl-sec danger" disabled={o.status === "done"} onClick={() => go("inc1", { order: o.id })}>⚠ Báo sự cố</button>
-        </div>
-        {o.status !== "done" && !st.end && <button className="tl-sec" style={{ width: "100%", marginTop: 8 }} onClick={() => go("order", { order: o.id, end: true })}>■ Kết ca</button>}
-        {st.end && ddShiftUnyarded(o).length > 0 && <div className="tl-confirm" style={{ marginTop: 8, textAlign: "left", borderColor: "#F59E0B" }}>
+        )}
+        {(() => { const unYard = Object.values(window.DD_CONT_REG || {}).filter(c => c.inPort && !c.pos).length; const tiles = [
+            mode !== "bulk" && o.status !== "done" && <button key="y" className="tl-tile" onClick={() => { setYq(""); go("yard", { order: o.id, tab: "place" }); }}><i>▦</i>Bãi cont{unYard > 0 && <span className="tl-badge">{unYard}</span>}</button>,
+            <button key="r" className="tl-tile" onClick={() => go("records", { order: o.id })}><i>☰</i>Bản ghi ca{recs.length > 0 && <span className="tl-badge" style={{ background: "#0E7490" }}>{recs.length}</span>}</button>,
+            <button key="i" className="tl-tile danger" disabled={o.status === "done"} onClick={() => go("inc1", { order: o.id })}><i>⚠</i>Báo sự cố</button>,
+          ].filter(Boolean); return <div className="tl-tiles" style={{ gridTemplateColumns: `repeat(${tiles.length}, 1fr)` }}>{tiles}</div>; })()}
+        {st.end && ddShiftUnyarded(o).length > 0 && <div className="tl-confirm" style={{ textAlign: "left", borderColor: "#F59E0B" }}>
           <b>Chưa kết ca được</b>
           <div className="tl-muted" style={{ margin: "4px 0 8px" }}>Còn {ddShiftUnyarded(o).length} cont đã Gate In trong ca nhưng chưa hạ bãi: <b className="mono">{ddShiftUnyarded(o).map(tlContFmt).join(", ")}</b>. Hạ bãi xong mới kết ca.</div>
           <button className="tl-main" style={{ margin: 0 }} onClick={() => { setYq(""); go("yard", { order: o.id, tab: "place" }); }}>HẠ BÃI NGAY</button>
           <button className="tl-link" style={{ marginTop: 6 }} onClick={() => go("order", { order: o.id })}>Thôi</button>
         </div>}
-        {st.end && !ddShiftUnyarded(o).length && <div className="tl-confirm" style={{ marginTop: 8, textAlign: "left" }}>
+        {st.end && !ddShiftUnyarded(o).length && <div className="tl-confirm" style={{ textAlign: "left" }}>
           <b>Kết ca {DD_SHIFTS[o.shift - 1].label}?</b>
           <div className="tl-muted" style={{ margin: "4px 0 8px" }}>{recs.length} bản ghi · {tlFmt(caTotal, unit)} {unit}. Sau khi kết ca: không ghi thêm vào lệnh này, mã tài xế của ca hết hiệu lực{DD_INCIDENTS.some(i => i.order === o.id && (ddIncDown(i) || {}).open) ? ", sự cố đang dừng tính thời gian lỗi đến lúc kết ca" : ""}.</div>
           <button className="tl-main" style={{ margin: 0 }} onClick={() => { ddEndShift(o, me.id); onChange(); toast(`Đã kết ca ${o.id}`); go("home"); }}>XÁC NHẬN KẾT CA</button>
@@ -246,6 +271,15 @@ const TlPhone = ({ me, offline, onChange }) => {
               : <button className="tl-link" onClick={() => { setPad(String(last.qty).replace(".", ",")); go("pad", { order: o.id, plate: last.plate, edit: last.id }); }}>Sửa</button>)}
           </div>
         )}
+        <div className="tl-info">
+          <div><span>{job.kind === "cont" ? "Hướng" : "Hàng"}</span><b>{job.kind === "cont" ? ddDirLabel(job) : `${job.cargo} · ${unit}`}</b></div>
+          {job.kind !== "cont" && <div><span>Ghi nhận</span><b>{DD_MEASURE[ddMeasure(job)]}</b></div>}
+          <div><span>Vị trí</span><b>{ddLoc(job)}</b></div>
+          {o.vehicles.length > 0 && <div><span>Xe của ca</span><b>{o.vehicles.length} xe{o.vehicles.filter(p => ddVeh(p).ext).length ? ` · ${o.vehicles.filter(p => ddVeh(p).ext).length} xe ngoài` : ""}</b></div>}
+          <div><span>Thiết bị</span><b>{o.equip.join(", ")}</b></div>
+          <div><span>Tài khoản</span><b>{o.tally.map(t => ddPerson(t).name).join(", ")}</b></div>
+        </div>
+        {o.status !== "done" && !st.end && <button className="tl-endbtn" onClick={() => go("order", { order: o.id, end: true })}>■ Kết ca</button>}
       </div>
     </>);
   }
@@ -309,19 +343,18 @@ const TlPhone = ({ me, offline, onChange }) => {
   if (st.s === "pad" && o) {
     const v = Number(pad.replace(",", ".")) || 0;
     const veh = ddVeh(st.plate);
-    const over = unit === "tấn" && veh.cap && v > veh.cap * 1.2;
     body = (<>
       <Bar title={st.edit ? "Sửa bản ghi gần nhất" : st.req ? "Xin sửa bản ghi" : "Bước 2/3 · Nhập khối lượng"} back={() => go(st.edit || st.req ? "order" : "veh", { order: o.id })} />
       <Ctx />
       <div className="tl-padwrap">
-        <div className="tl-padtype"><span className="tl-plate" style={{ fontSize: 14 }}>{st.plate}</span> · {veh.type}{unit === "tấn" && veh.cap ? ` · tải ${ddQty(veh.cap)} tấn` : ""}</div>
+        <div className="tl-padtype"><span className="tl-plate" style={{ fontSize: 14 }}>{st.plate}</span> · {veh.type}</div>
         {methChips(st.meth || ddMeasure(job))}
         {(st.meth === "bill") && <input className="input mono" style={{ height: 46, fontSize: 17, marginBottom: 8 }} autoCapitalize="characters" placeholder="Số bill / phiếu của nhà máy" value={bill} onChange={e => setBill(e.target.value.toUpperCase())} />}
         <div className="tl-display">{pad || "0"}<small> {unit}{st.meth === "bill" ? " · theo bill" : ""}</small></div>
         {false && ddMeasure(job) === "hook" && !st.edit && !st.req && <button className="tl-sec" style={{ width: "100%", marginBottom: 8 }} onClick={() => { setPad(String(tlSim(18, 26)).replace(".", ",")); go("pad", { ...st, src: "auto" }); }}>⚖ Lấy số từ cân treo <span style={{ opacity: .7 }}>(giả lập — chưa kết nối)</span></button>}
         {st.src === "auto" && <div className="tl-tag" style={{ margin: "0 0 8px" }}>Số lấy từ cân treo · tally xác nhận</div>}
         <Pad />
-        <button className="tl-main" disabled={!v || (st.meth === "bill" && !bill.trim())} onClick={() => go(over ? "warn" : "confirm", { ...st, qty: v, src: st.src || "manual", ...(st.meth === "bill" ? { billNo: bill.trim() } : {}) })}>TIẾP TỤC{st.meth === "bill" && !bill.trim() ? <small>Nhập số bill của nhà máy</small> : null}</button>
+        <button className="tl-main" disabled={!v || (st.meth === "bill" && !bill.trim())} onClick={() => go("confirm", { ...st, qty: v, src: st.src || "manual", ...(st.meth === "bill" ? { billNo: bill.trim() } : {}) })}>TIẾP TỤC{st.meth === "bill" && !bill.trim() ? <small>Nhập số bill của nhà máy</small> : null}</button>
       </div>
     </>);
   }
@@ -331,7 +364,6 @@ const TlPhone = ({ me, offline, onChange }) => {
     const pressW = (k) => setW(x => { const key = x.f === 1 ? "a" : "b"; const p = x[key]; const n = k === "⌫" ? p.slice(0, -1) : k === "," ? (p.includes(",") || !p ? p : p + ",") : (p.split(",")[1]?.length >= 3 || p.length >= 8 ? p : (p === "0" ? k : p + k)); return { ...x, [key]: n, src: "manual" }; });
     const a = Number(w.a.replace(",", ".")) || 0, b = Number(w.b.replace(",", ".")) || 0, net = Math.round((a - b) * 1000) / 1000;
     const bad = a && b && b >= a;
-    const over = veh.cap && net > veh.cap * 1.2;
     body = (<>
       <Bar title="Bước 2/3 · Số cân theo phiếu" sub={`${st.plate} · ${veh.type}`} back={() => go("veh", { order: o.id })} />
       <Ctx />
@@ -347,20 +379,7 @@ const TlPhone = ({ me, offline, onChange }) => {
         {false && <button className="tl-sec" style={{ width: "100%", marginBottom: 8 }} onClick={() => { const bi = tlSim(13, 15); const tong = Math.round((bi + tlSim(22, 27)) * 100) / 100; setW({ f: 2, a: String(tong).replace(".", ","), b: String(bi).replace(".", ","), src: "auto" }); }}>⚖ Lấy số từ phần mềm cầu cân <span style={{ opacity: .7 }}>(giả lập — chưa kết nối)</span></button>}
         {w.src === "auto" && <div className="tl-tag" style={{ margin: "0 0 8px" }}>Số lấy từ cầu cân · tally xác nhận</div>}
         <div className="tl-pad">{["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map(k => <button key={k} onClick={() => pressW(k)}>{k}</button>)}</div>
-        <button className="tl-main" disabled={!a || !b || bad} onClick={() => go(over ? "warn" : "confirm", { ...st, qty: net, w1: a, w2: b, src: w.src })}>TIẾP TỤC</button>
-      </div>
-    </>);
-  }
-  if (st.s === "warn" && o) {
-    const veh = ddVeh(st.plate);
-    body = (<>
-      <Bar title="Số liệu bất thường" back={() => go("pad", st)} />
-      <div className="tl-scroll" style={{ textAlign: "center" }}>
-        <div className="tl-warnicon">!</div>
-        <div className="tl-big" style={{ fontSize: 30 }}>{tlFmt(st.qty)} {unit}</div>
-        <p style={{ fontSize: 14, lineHeight: 1.5, margin: "8px 4px 18px" }}>Vượt <b>{Math.round((st.qty / veh.cap - 1) * 100)}%</b> so với tải trọng {veh.type} ({tlFmt(veh.cap)} tấn). Ngưỡng cảnh báo 20% (BR-BP-04).</p>
-        <button className="tl-main" style={{ background: "#B45309" }} onClick={() => go("confirm", { ...st, abnormal: true })}>SỐ NÀY ĐÚNG, TIẾP TỤC</button>
-        <button className="tl-sec" style={{ width: "100%", marginTop: 10 }} onClick={() => go(st.w1 ? "w" : "pad", st)}>Nhập lại</button>
+        <button className="tl-main" disabled={!a || !b || bad} onClick={() => go("confirm", { ...st, qty: net, w1: a, w2: b, src: w.src })}>TIẾP TỤC</button>
       </div>
     </>);
   }
@@ -417,7 +436,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   if (st.s === "cont" && o) {
     const isIn = st.dir === "in";
     /* Gate In chỉ hiện cont hướng nhập lưu bãi; Gate Out hiện cont xuất thẳng / xuất bãi (BR-DD-11) */
-    const pend = job.conts.filter(c => isIn ? ddCDir(c, job) === "import" && !c.gin : ddCDir(c, job) !== "import" && !c.gout);
+    const pend = job.conts.filter(c => ddContWaits(c, job, isIn ? "in" : "out"));
     const qk = tlPlateKey(q); /* gõ số cont (đuôi hoặc đầy đủ) hoặc biển xe; bỏ khoảng trắng, chấm, gạch */
     const shown = pend.filter(c => !qk || c.no.includes(qk) || tlPlateKey(c.drvTruck).includes(qk)).sort((a, b) => (!!b.drvTruck) - (!!a.drvTruck));
     const nAtt = pend.filter(c => c.drvTruck).length;
@@ -437,7 +456,7 @@ const TlPhone = ({ me, offline, onChange }) => {
               {c.drvTruck && <><br/><b style={{ color: "#16A34A" }}>xe {c.drvTruck}</b></>}
               {!isIn && reg?.loc && <><br/><b style={{ color: "#0E7490" }}>{reg.loc}</b></>}</span>
           </button>); })}
-        <button className="tl-sec danger" style={{ width: "100%" }} onClick={() => go("inc2", { order: o.id, type: "scale", notes: ["Cont/xe không có trong danh sách"], level: "mid", missing: "cont" })}>Cont không có trong danh sách → báo KHTH</button>
+        <button className="tl-sec danger" style={{ width: "100%" }} onClick={() => go("inc2", { order: o.id, type: "scale", notes: ["Cont/xe không có trong danh sách"], level: "mid", missing: "cont", gate: isIn ? "in" : "out" })}>Cont không có trong danh sách → báo KHTH</button>
       </div>
     </>);
   }
@@ -498,7 +517,7 @@ const TlPhone = ({ me, offline, onChange }) => {
           {offline && <div><span>Mạng</span><b style={{ color: "#B45309" }}>Mất kết nối — lưu trên máy</b></div>}
         </div>
         <button className="tl-main" style={{ background: isIn ? "#16A34A" : undefined }} disabled={fcl && !sealV} onClick={() => {
-          const r = addRecord({ ...(offList(st.truck) ? { offList: true } : {}), cont: c.no, plate: st.truck || null, qty: primary ? 1 : 0, gate: st.dir, ch: st.ch, seal: fcl ? sealV : null });
+          const r = addRecord({ ...(offList(st.truck) ? { offList: true } : {}), cont: c.no, plate: st.truck || null, qty: primary || ddCDir(c, job) === "thru" ? 1 : 0, gate: st.dir, ch: st.ch, seal: fcl ? sealV : null });
           if (fcl) {
             if (sealDiff) {
               c.sealPlan = c.seal; c.sealMismatch = true;
@@ -519,8 +538,15 @@ const TlPhone = ({ me, offline, onChange }) => {
   }
 
   /* ---------- BÃI CONT: hạ bãi (chọn vị trí → chọn cont) · đảo chuyển ---------- */
+  /* Đảo chuyển tìm toàn bãi: hiện job · khách · hướng của cont, đánh dấu cont khác job của lệnh đang làm */
+  const tlContOwner = (c) => { const j = c.job && DD_JOBS.find(x => x.id === c.job); const jc = j && (j.conts || []).find(x => x.no === c.no); return { job: c.job || null, cus: c.customer ? ddCusShort(c.customer) : null, dir: jc ? ddCDir(jc, j) : null, other: !!o && !!c.job && c.job !== o.job }; };
+    const tlOwnerLine = (c) => { const w = tlContOwner(c); const col = w.other ? "#B91C1C" : !w.job ? "#B45309" : "#0E7490"; return <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 4, fontSize: 13 }}>
+    {w.other && <span style={{ fontSize: 12, fontWeight: 800, padding: "2px 8px", borderRadius: 6, color: "#fff", background: "#DC2626" }}>⚠ KHÁC JOB</span>}
+    <b style={{ color: col }}>{w.job || "Chưa gắn job"}</b>{w.cus && <span style={{ color: w.other ? "#B91C1C" : "#334155", fontWeight: w.other ? 700 : 500 }}>· {w.cus}</span>}{w.dir && <DdDirTag d={w.dir} />}</div>; };
+  /* màu ô: khác job = đỏ nhạt + viền trái đỏ · chưa gắn job = vàng nhạt + viền trái vàng · đúng job giữ trắng */
+  const tlOwnerCard = (c) => { const w = tlContOwner(c); return w.other ? { background: "#FEF2F2", borderLeft: "5px solid #DC2626" } : !w.job ? { background: "#FFFBEB", borderLeft: "5px solid #F59E0B" } : {}; };
   const YDOK = typeof YD_BLK !== "undefined";
-  const tlProbe = (b) => YD_REEFER.includes(b) ? { type: "40RF", fe: "F" } : b[0] === "E" ? { type: "40GP", fe: "E" } : { type: "40GP", fe: "F" }; /* dò ô trống vừa cả cont 40' */
+  const tlProbe = () => ({ no: "~probe", type: "40GP", fe: "E" }); /* dò ô trống vừa cả cont 40' */
   if (st.s === "yard" && o) {
     const R = Object.values(window.DD_CONT_REG || {});
     const pending = R.filter(c => c.inPort && !c.pos);
@@ -541,7 +567,7 @@ const TlPhone = ({ me, offline, onChange }) => {
               <div style={{ fontWeight: 700, margin: "6px 2px" }}><span className="mono">{lc.id}</span> → {ydLcTarget(lc)}{lc.truck ? <span className="tl-muted"> · xe {lc.truck}</span> : null}<div className="tl-muted">{lc.items.filter(i => i.to).length}/{lc.items.filter(i => !i.skip).length} cont{lc.note ? ` · ${lc.note}` : ""}</div></div>
               {lc.items.filter(i => !i.skip).map(it => { const c = DD_CONT_REG[it.no] || {}; const top = !it.to && c.pos ? (ydReindex(), ydBlocked(c)) : null; return (
                 <div key={it.no} className="tl-rec" style={{ opacity: it.to ? .55 : 1 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}><b className="mono">{tlContFmt(it.no)}</b><div className="tl-muted">{c.type} · {it.from} → <b>{it.to || (it.plan ? ydLocStr(it.plan) : "—")}</b>{top ? ` · bị ${tlContFmt(top)} đè` : ""}</div></div>
+                  <div style={{ flex: 1, minWidth: 0 }}><b className="mono">{tlContFmt(it.no)}</b><div className="tl-muted">{c.type} · {it.from} → <b>{it.to || (it.plan ? ydLocStr(it.plan, c) : "—")}</b>{top ? ` · bị ${tlContFmt(top)} đè` : ""}</div></div>
                   {it.to ? <span className="tl-muted">✓ {(it.at || "").slice(-5)}</span>
                     : <button className="tl-link" disabled={!!top} onClick={() => { const w = ydLcDo(lc, it.no, me.id); onChange(); toast(w || `${tlContFmt(it.no)} → ${DD_CONT_REG[it.no].loc}`); }}>Đã chuyển</button>}
                 </div>); })}
@@ -549,12 +575,12 @@ const TlPhone = ({ me, offline, onChange }) => {
         </>) : st.tab === "place" ? (<>
           <div className="tl-note">Chọn <b>vị trí</b> trước, sau đó chọn cont trong danh sách "chưa có vị trí" (đã gate in) và bấm Xác nhận hạ bãi.</div>
           <button className="tl-main" disabled={!pending.length || !YDOK} onClick={() => go("ypos", { order: o.id, mode: "place", b: null })}>CHỌN VỊ TRÍ HẠ BÃI<small>{pending.length} cont đang chờ</small></button>
-          {pending.slice(0, 12).map(c => <div key={c.no} className="tl-rec"><div style={{ flex: 1 }}><b className="mono">{tlContFmt(c.no)}</b><div className="tl-muted">{c.type} · {c.fe === "F" ? "Hàng" : "Rỗng"} · {c.line} · gate in {(c.gateInAt || "").slice(-5)}</div></div></div>)}
+          {pending.slice(0, 12).map(c => <div key={c.no} className="tl-rec" style={tlOwnerCard(c)}><div style={{ flex: 1 }}><b className="mono">{tlContFmt(c.no)}</b><div className="tl-muted">{c.type} · {c.fe === "F" ? "Hàng" : "Rỗng"} · {c.line} · gate in {(c.gateInAt || "").slice(-5)}</div>{tlOwnerLine(c)}</div></div>)}
         </>) : (<>
           <div className="tl-search"><span>🔍</span><input className="tl-qin" inputMode="search" autoCapitalize="characters" autoComplete="off" placeholder="Số cont cần đảo chuyển" value={yq} onChange={e => setYq(e.target.value.toUpperCase())} />{yq && <button onClick={() => setYq("")}>✕</button>}</div>
           {tlPlateKey(yq).length < 3 ? <div className="tl-empty">Gõ ít nhất 3 ký tự của số cont</div> : placed.slice(0, 10).map(c => { const top = YDOK ? ydBlocked(c) : null; return (
-            <button key={c.no} className="tl-choice" disabled={!!top} style={{ opacity: top ? .55 : 1 }} onClick={() => go("ypos", { order: o.id, mode: "move", cont: c.no, b: null })}>
-              <b className="mono">{tlContFmt(c.no)}</b><span className="tl-muted" style={{ textAlign: "right" }}><b style={{ color: "#0E7490" }}>{c.loc}</b>{top ? <><br/>bị đè bởi {tlContFmt(top)}</> : null}</span>
+            <button key={c.no} className="tl-choice" disabled={!!top} style={{ opacity: top ? .55 : 1, ...tlOwnerCard(c) }} onClick={() => go("ypos", { order: o.id, mode: "move", cont: c.no, b: null })}>
+              <span style={{ textAlign: "left", minWidth: 0 }}><b className="mono">{tlContFmt(c.no)}</b>{tlOwnerLine(c)}</span><span className="tl-muted" style={{ textAlign: "right" }}><b style={{ color: "#0E7490" }}>{c.loc}</b>{top ? <><br/>bị đè bởi {tlContFmt(top)}</> : null}</span>
             </button>); })}
         </>)}
       </div>
@@ -568,10 +594,11 @@ const TlPhone = ({ me, offline, onChange }) => {
     const p = { bay: st.bay || 1, lane: st.lane || 1, tier: st.tier || 1 };
     const occ = blk && ydAt(st.b, p.bay, p.lane, p.tier);
     const why = mv && blk ? ydCheck(mv, st.b, p.bay, p.lane, p.tier) : null;
+    const warn = mv && blk && !why ? ydWarn(mv, st.b, p.bay, p.lane, p.tier) : [];
     const step = (k, d, max) => go("ypos", { ...st, ...p, [k]: Math.min(max, Math.max(1, p[k] + d)) });
-    const Stepper = ({ k, l, max }) => <div style={{ textAlign: "center" }}><div className="tl-muted">{l}</div><div style={{ display: "flex", alignItems: "center", gap: 3, justifyContent: "center" }}><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, -1, max)}>−</button><b style={{ fontSize: 20, minWidth: 24 }}>{p[k]}</b><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, 1, max)}>+</button></div></div>;
+    const Stepper = ({ k, l, max }) => <div style={{ textAlign: "center" }}><div className="tl-muted">{l}</div><div style={{ display: "flex", alignItems: "center", gap: 3, justifyContent: "center" }}><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, -1, max)}>−</button><b style={{ fontSize: 20, minWidth: 24 }}>{k === "bay" ? ydPad(ydBayNo(p.bay)) : p[k]}</b><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, 1, max)}>+</button></div></div>;
     body = (<>
-      <Bar title={mv ? `Đảo chuyển ${tlContFmt(mv.no)}` : "Hạ bãi · Bước 1/2 · Vị trí"} sub={mv ? `Đang ở ${mv.loc}` : "Chọn khu → block → hàng / cột / tầng"} back={() => go("yard", { order: o.id, tab: mv ? "move" : "place" })} />
+      <Bar title={mv ? `Đảo chuyển ${tlContFmt(mv.no)}` : "Hạ bãi · Bước 1/2 · Vị trí"} sub={mv ? `Đang ở ${mv.loc} · ${mv.job || "không job"}${tlContOwner(mv).other ? " · KHÁC JOB" : ""}` : "Chọn khu → block → hàng / cột / tầng"} back={() => go("yard", { order: o.id, tab: mv ? "move" : "place" })} />
       <div className="tl-scroll">
         <div className="tl-chips">{zones.map(k => <button key={k} className={z === k ? "on" : ""} onClick={() => go("ypos", { ...st, z: k, b: null })}>Khu {k}</button>)}</div>
         <div className="tl-chips" style={{ marginTop: 8 }}>{YD_BLOCKS.filter(b => b.yard === z).map(b => <button key={b.id} className={st.b === b.id ? "on" : ""} onClick={() => { const f = ydFirstFree(mv || tlProbe(b.id), b.id) || { bay: 1, lane: 1, tier: 1 }; go("ypos", { ...st, z, b: b.id, bay: f.bay, lane: f.lane, tier: f.tier }); }}>{b.id}</button>)}</div>
@@ -580,10 +607,10 @@ const TlPhone = ({ me, offline, onChange }) => {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, margin: "14px 0 8px" }}>
             <Stepper k="bay" l="Hàng" max={blk.rows} /><Stepper k="lane" l="Cột" max={YD_LANES} /><Stepper k="tier" l="Tầng" max={YD_TIERS} />
           </div>
-          <div className="tl-confirm" style={{ padding: 10 }}><div className="tl-muted">Vị trí</div><div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>{ydLocStr({ b: st.b, ...p })}</div>
-            <div className="tl-muted">{ydKind(st.b)} · {occ ? `đang có ${tlContFmt(occ)}` : "ô trống"}{!mv && !occ && ydCheck(tlProbe(st.b), st.b, p.bay, p.lane, p.tier) ? " · chỉ vừa cont 20'" : ""}</div>{why && <div className="tl-tag warn">{why}</div>}</div>
+          <div className="tl-confirm" style={{ padding: 10 }}><div className="tl-muted">Vị trí</div><div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>{ydLocStr({ b: st.b, ...p }, mv || 1)}</div>
+            <div className="tl-muted">{ydKind(st.b)} · {occ ? `đang có ${tlContFmt(occ)}` : "ô trống"}{!mv && !occ && ydCheck(tlProbe(), st.b, p.bay, p.lane, p.tier) ? " · chỉ vừa cont 20'" : ""}{mv && ydLen(mv) === 2 ? ` · cont ${ydIs45(mv) ? "45" : "40"}' chiếm ô ${ydPad(ydBayNo(p.bay))} + ${ydPad(ydBayNo(p.bay + 1))}` : ""}</div>{why && <div className="tl-tag warn">{why}</div>}{warn.map((w, i) => <div key={i} className="tl-tag warn" style={{ background: "#FEF3C7", color: "#92400E" }}>⚠ {w}</div>)}</div>
           {mv
-            ? <button className="tl-main" disabled={!!why} onClick={() => { ydPlace(mv, { b: st.b, ...p }, me.id, "Đảo chuyển (tally)"); onChange(); toast(`${tlContFmt(mv.no)} → ${mv.loc}`); go("yard", { order: o.id, tab: "move" }); }}>XÁC NHẬN ĐẢO CHUYỂN</button>
+            ? <button className="tl-main" disabled={!!why} onClick={() => { const w = tlContOwner(mv); if (w.other && !window.confirm(`${tlContFmt(mv.no)} thuộc ${w.job || "không job nào"}${w.cus ? ` (${w.cus})` : ""}, không phải job của lệnh này (${o.job}).\n\nVẫn đảo chuyển?`)) return; if (!ydConfirmWarn(mv, { b: st.b, ...p })) return; ydPlace(mv, { b: st.b, ...p }, me.id, w.other ? `Đảo chuyển (tally · lệnh ${o.id} của ${o.job})` : "Đảo chuyển (tally)"); onChange(); toast(`${tlContFmt(mv.no)} → ${mv.loc}`); go("yard", { order: o.id, tab: "move" }); }}>XÁC NHẬN ĐẢO CHUYỂN</button>
             : <button className="tl-main" disabled={!!occ} onClick={() => go("ycont", { ...st, ...p })}>TIẾP · CHỌN CONT</button>}
         </>)}
       </div>
@@ -591,15 +618,15 @@ const TlPhone = ({ me, offline, onChange }) => {
   }
   if (st.s === "ycont" && o && YDOK) {
     const pos = { b: st.b, bay: st.bay, lane: st.lane, tier: st.tier };
-    const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos);
+    const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos).sort((a, b) => tlContOwner(a).other - tlContOwner(b).other);
     body = (<>
       <Bar title="Hạ bãi · Bước 2/2 · Chọn cont" sub={`Vị trí ${ydLocStr(pos)}`} back={() => go("ypos", st)} />
       <div className="tl-scroll">
         {pending.length === 0 && <div className="tl-empty">Không còn cont chưa có vị trí</div>}
-        {pending.map(c => { const why = ydCheck(c, pos.b, pos.bay, pos.lane, pos.tier); return (
-          <div key={c.no} className="tl-rec" style={{ opacity: why ? .55 : 1 }}>
-            <div style={{ flex: 1, minWidth: 0 }}><b className="mono">{tlContFmt(c.no)}</b><div className="tl-muted">{c.type} · {c.fe === "F" ? "Hàng" : "Rỗng"} · {c.line}{why ? ` · ${why}` : ""}</div></div>
-            <button className="tl-link" disabled={!!why} onClick={() => { ydPlace(c, pos, me.id, "Hạ bãi (tally)"); onChange(); toast(`Đã hạ bãi ${tlContFmt(c.no)} → ${c.loc}`); go("yard", { order: o.id, tab: "place" }); }}>{why ? "—" : "Xác nhận hạ bãi"}</button>
+        {pending.map(c => { const why = ydCheck(c, pos.b, pos.bay, pos.lane, pos.tier), warn = why ? [] : ydWarn(c, pos.b, pos.bay, pos.lane, pos.tier); return (
+          <div key={c.no} className="tl-rec" style={{ opacity: why ? .55 : 1, ...tlOwnerCard(c) }}>
+            <div style={{ flex: 1, minWidth: 0 }}><b className="mono">{tlContFmt(c.no)}</b><div className="tl-muted">{c.type} · {c.fe === "F" ? "Hàng" : "Rỗng"} · {c.line}{why ? ` · ${why}` : ""}{ydLen(c) === 2 && !why ? ` · vị trí ${ydLocStr(pos, c)}` : ""}</div>{tlOwnerLine(c)}{warn.length > 0 && <div style={{ color: "#B45309", fontSize: 12 }}>⚠ {warn.join("; ")}</div>}</div>
+            <button className="tl-link" disabled={!!why} onClick={() => { const w = tlContOwner(c); if (w.other && !window.confirm(`${tlContFmt(c.no)} thuộc ${w.job}${w.cus ? ` (${w.cus})` : ""}, không phải job của lệnh này (${o.job}).\n\nVẫn hạ bãi?`)) return; if (!ydConfirmWarn(c, pos)) return; ydPlace(c, pos, me.id, w.other ? `Hạ bãi (tally · lệnh ${o.id} của ${o.job})` : "Hạ bãi (tally)"); onChange(); toast(`Đã hạ bãi ${tlContFmt(c.no)} → ${c.loc}`); go("yard", { order: o.id, tab: "place" }); }}>{why ? "—" : "Xác nhận hạ bãi"}</button>
           </div>); })}
       </div>
     </>);
@@ -664,7 +691,7 @@ const TlPhone = ({ me, offline, onChange }) => {
         <div className="tl-info"><div><span>Lệnh · Ca</span><b>{o.id} · {DD_SHIFTS[o.shift - 1].label}</b></div><div><span>Vị trí</span><b>{ddLoc(job)}</b></div><div><span>Người báo</span><b>{me.name} · {ddNow()}</b></div></div>
         <button className="tl-main" style={{ background: "#DC2626" }} onClick={() => {
           const id = ddNewId("SC");
-          DD_INCIDENTS.unshift({ id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, type: st.type, eq: t.stop ? (st.eq || o.curEq || ddCranes(o)[0] || null) : null, notes: st.notes || [], photo: !!st.photo, status: "open", offline, missing: st.missing, log: [{ at: `${ddNow()}`, by: me.id, text: `Báo từ app tally${st.photo ? " · 1 ảnh" : ""}` }] });
+          DD_INCIDENTS.unshift({ id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, type: st.type, eq: t.stop ? (st.eq || o.curEq || ddCranes(o)[0] || null) : null, notes: st.notes || [], photo: !!st.photo, status: "open", offline, missing: st.missing, gate: st.gate || null, log: [{ at: `${ddNow()}`, by: me.id, text: `Báo từ app tally${st.photo ? " · 1 ảnh" : ""}` }] });
           /* pilot: ảnh thật lưu Storage dieudo-photos, phần tử giữ đường dẫn */
           if (st.photo) { const inc = DD_INCIDENTS.find(x => x.id === id); DD_SYNC.uploadPhoto(st.photo, `incident/${id}`).then(path => { inc.photo = path; onChange(); }); }
           ddJobLog(job, `${o.id} · báo sự cố ${id}: ${t.label}${st.photo ? " · có ảnh" : ""}`, me.id);
@@ -694,6 +721,25 @@ const TL_CSS = `
 .tl-offline+.tl-body{height:calc(100% - 56px)}
 .tl-hello{background:#0E7490;color:#fff;padding:14px 18px 18px}
 .tl-tabs{display:flex;gap:6px;padding:10px 12px 0}
+.tl-hsum{display:flex;gap:14px;margin-top:10px;font-size:12.5px;opacity:.95}
+.tl-hsum b{font-size:16px;margin-right:3px}
+.tl-sect{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.05em;margin:4px 2px -2px}
+.tl-item{display:flex;align-items:center;gap:10px;width:100%;min-height:60px;text-align:left;background:#fff;border:2px solid #E2E8F0;border-radius:14px;padding:9px 12px;font:inherit;color:#0F172A;cursor:pointer}
+.tl-item>div{flex:1;min-width:0}
+.tl-item b{display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-item .tl-muted{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tl-item.done{opacity:.6}
+.tl-chev{font-size:24px;color:#94A3B8;line-height:1}
+.tl-prev{background:#FFFBEB;border:2px solid #FCD34D;border-radius:16px;padding:10px}
+.tl-sub2{font-size:12.5px;font-weight:700;color:#0E7490;margin:4px 4px -4px}
+.tl-more{height:44px;border-radius:12px;border:0;background:#E2E8F0;color:#334155;font-size:14px;font-weight:600;cursor:pointer}
+.tl-tiles{display:grid;gap:8px}
+.tl-tile{position:relative;height:72px;border-radius:14px;border:2px solid #E2E8F0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:13.5px;font-weight:700;color:#0F172A;cursor:pointer;padding:0 4px;line-height:1.2}
+.tl-tile i{font-style:normal;font-size:20px;line-height:1}
+.tl-tile.danger{color:#B91C1C;border-color:#FECACA}
+.tl-tile:disabled{opacity:.45;cursor:not-allowed}
+.tl-badge{position:absolute;top:6px;right:8px;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#F59E0B;color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.tl-endbtn{width:100%;height:48px;border-radius:14px;border:2px dashed #CBD5E1;background:transparent;color:#475569;font-size:14px;font-weight:700;cursor:pointer}
 .tl-tabs button{flex:1;height:42px;border-radius:10px;border:0;background:#E2E8F0;font-size:14px;font-weight:600;color:#334155;cursor:pointer}
 .tl-tabs button.on{background:#0F172A;color:#fff}
 .tl-scroll{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}

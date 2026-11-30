@@ -196,6 +196,8 @@ const DdSupplement = ({ inc, onDone }) => {
   const [newPlate, setNewPlate] = React.useState(inc.plate && !known ? inc.plate : "");
   const [cont, setCont] = React.useState("");
   const [ctype, setCtype] = React.useState("40GP");
+  /* hướng cont bổ sung: mặc định theo màn tally báo (Gate In → nhập bãi; Gate Out → hướng xuất của job) */
+  const [cdir, setCdir] = React.useState(() => inc.gate === "in" ? "import" : j && !["import", "thru"].includes(j.contDir) ? j.contDir : "export");
   if (!o || !j) return null;
   const kinds = ddVehKinds(j);
   const pool = DD_VEHICLES.filter(v => (kinds.includes(v.kind) || v.plate === inc.plate) && !o.vehicles.includes(v.plate));
@@ -209,8 +211,8 @@ const DdSupplement = ({ inc, onDone }) => {
     close(`Bổ sung phương tiện ${p} vào ${o.id}`); onDone(`Đã thêm ${p} vào ${o.id} — tally chọn được ngay`);
   };
   const addCont = () => {
-    j.conts.push({ no: chk.no, type: ctype, fe: "F", status: "pending" }); j.plan = j.conts.length;
-    close(`Bổ sung cont ${chk.no} (${ctype}) vào danh sách ${j.id}`); onDone(`Đã thêm ${chk.no} vào danh sách cont`);
+    j.conts.push({ no: chk.no, type: ctype, fe: "F", status: "pending", dir: cdir }); j.plan = Math.max(ddContLuot(j), j.expect || 0);
+    close(`Bổ sung cont ${chk.no} (${ctype} · ${DD_DIR_UI[cdir].t}) vào danh sách ${j.id}`); onDone(`Đã thêm ${chk.no} vào danh sách cont`);
   };
   return (
     <div style={{ padding: 12, border: "1px solid #F3C9C9", borderRadius: "var(--r-md)", background: "var(--st-danger-bg, #FDECEC)", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -222,6 +224,8 @@ const DdSupplement = ({ inc, onDone }) => {
             <input className="input mono" style={{ flex: 1 }} value={cont} onChange={e => setCont(e.target.value.toUpperCase())} placeholder="Số cont, VD TGHU9001005" />
             <select className="select" style={{ width: 86 }} value={ctype} onChange={e => setCtype(e.target.value)}>{DD_CONT_TYPES.map(t => <option key={t}>{t}</option>)}</select>
           </div>
+          <div><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Hướng{inc.gate ? ` — tally báo từ màn ${inc.gate === "in" ? "Gate In" : "Gate Out"}` : ""}</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{DD_DIR_ALL.map(k => <button key={k} className="btn btn-sm" onClick={() => setCdir(k)} style={cdir === k ? ddDirStyle(k) : { color: "var(--t-secondary)" }}>{cdir === k ? "● " : ""}{DD_DIR_UI[k].t}</button>)}</div>
+            {inc.gate && (inc.gate === "in") !== ddContWaits({ dir: cdir }, j, "in") && <div style={{ fontSize: 11.5, color: "var(--st-warning)", marginTop: 4 }}>Hướng này không hiện ở màn {inc.gate === "in" ? "Gate In" : "Gate Out"} của tally</div>}</div>
           {chk && <div style={{ fontSize: 11.5, color: chk.ok && !dupCont ? "var(--st-success)" : "var(--st-danger)" }}>{dupCont ? "Đã có trong danh sách" : chk.ok ? "Số cont hợp lệ" : chk.why}</div>}
           <button className="btn btn-sm primary" disabled={!chk || !chk.ok || dupCont} onClick={addCont}>Thêm cont & đóng sự cố</button>
         </>
@@ -302,15 +306,15 @@ const DdApprovalsScreen = ({ go, ctx }) => {
               </div>
               <div className="tbl-wrap"><table className="tbl">
                 <thead><tr><th style={{ width: 64 }}>Giờ</th><th>Tally</th><th>Sà lan · lượt cập</th><th>Ghi nhận</th><th style={{ width: 110, textAlign: "right" }}>Khối lượng</th><th>Ghi chú</th><th style={{ width: 190 }}></th></tr></thead>
-                <tbody>{g.recs.map(r => { const tp = ddVeh(r.plate); const over = u === "tấn" && tp.cap && r.qty > tp.cap * 1.2; const isOpen = open === "rec:" + r.id; return (
+                <tbody>{g.recs.map(r => { const tp = ddVeh(r.plate); const isOpen = open === "rec:" + r.id; return (
                   <React.Fragment key={r.id}>
-                  <tr style={{ background: r.review ? "var(--st-danger-bg, #FDECEC)" : over ? "var(--st-warning-bg)" : undefined, cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : "rec:" + r.id)}>
+                  <tr style={{ background: r.review ? "var(--st-danger-bg, #FDECEC)" : undefined, cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : "rec:" + r.id)}>
                     <td className="mono" style={{ fontSize: 12 }}>{r.at.slice(-5)}</td>
                     <td style={{ fontSize: 12.5 }}>{ddPerson(r.by).name}</td>
                     <td style={{ fontSize: 12.5 }}><b className="mono">{r.plate}</b><div className="muted mono" style={{ fontSize: 11 }}>{r.call || "chưa có lượt cập"}</div></td>
                     <td style={{ fontSize: 12 }}>{DD_MEASURE[r.meth || ddMeasure(j)]}<div className="muted" style={{ fontSize: 11 }}>{r.billNo ? `Bill ${r.billNo}` : r.src === "auto" ? "Tự động từ cân" : "Nhập tay"}</div></td>
                     <td className="mono" style={{ textAlign: "right" }}>{tlFmt(r.qty)} {u}</td>
-                    <td>{r.review && <span className="badge danger">Cần xem lại</span>}{over && <span className="badge warning">Vượt tải {Math.round((r.qty / tp.cap - 1) * 100)}%</span>}{r.offList && <span className="badge warning">Xe ngoài DS</span>}{r.offline && <span className="badge neutral">Nhập offline</span>}{(r.hist || []).length > 0 && <span className="badge accent">Đã sửa {r.hist.length} lần</span>}{r.note && <div className="muted" style={{ fontSize: 11 }}>{r.note}</div>}</td>
+                    <td>{r.review && <span className="badge danger">Cần xem lại</span>}{r.offList && <span className="badge warning">Xe ngoài DS</span>}{r.offline && <span className="badge neutral">Nhập offline</span>}{(r.hist || []).length > 0 && <span className="badge accent">Đã sửa {r.hist.length} lần</span>}{r.note && <div className="muted" style={{ fontSize: 11 }}>{r.note}</div>}</td>
                     <td onClick={e => e.stopPropagation()}><div className="row" style={{ gap: 6, justifyContent: "flex-end" }}><button className="btn btn-sm ghost" onClick={() => setOpen(isOpen ? null : "rec:" + r.id)}>{isOpen ? "Ẩn chi tiết" : "Chi tiết"}</button><button className={`btn btn-sm ${r.review ? "" : "ghost"}`} onClick={() => { r.review = !r.review; ddLogJob(r.job, `${r.review ? "Đánh dấu cần xem lại" : "Bỏ đánh dấu xem lại"}: ${r.plate} ${tlFmt(r.qty)} ${u} (${r.at.slice(-5)}) của ${g.order}`); refresh(r.review ? "Đã đánh dấu cần xem lại" : "Đã bỏ đánh dấu"); }}>{r.review ? "✓ Cần xem lại" : "Cần xem lại"}</button></div></td>
                   </tr>
                   {isOpen && <tr><td colSpan={7} style={{ background: "var(--bg-canvas)", padding: "12px 18px" }}>
@@ -318,7 +322,7 @@ const DdApprovalsScreen = ({ go, ctx }) => {
                       <div><div className="muted" style={{ fontSize: 11.5 }}>Số gốc tally nhập</div>{r.meth === "bill" ? <span className="mono">Bill {r.billNo || "—"}: {tlFmt(r.qty)} {u}</span> : r.w1 ? <span className="mono">Lần 1 {tlFmt(r.w1)} − lần 2 {tlFmt(r.w2)} = {tlFmt(r.qty)} {u}</span> : <span className="mono">{(r.meth || ddMeasure(j)) === "hook" ? "Số cân treo đọc" : (r.meth || ddMeasure(j)) === "count" ? "Số đếm" : "Số nhập"}: {tlFmt(r.raw ?? r.qty)} {u}</span>}</div>
                       <div><div className="muted" style={{ fontSize: 11.5 }}>Nguồn số</div>{r.src === "auto" ? "Tự động từ cân, tally xác nhận" : "Tally nhập tay"}</div>
                       <div><div className="muted" style={{ fontSize: 11.5 }}>Ghi lúc · tài khoản</div><span className="mono">{r.at}</span> · {ddPerson(r.by).name}</div>
-                      <div><div className="muted" style={{ fontSize: 11.5 }}>Sà lan · tải trọng</div>{r.plate} · {tp.type || "—"}</div>
+                      <div><div className="muted" style={{ fontSize: 11.5 }}>Phương tiện</div>{r.plate} · {tp.type || "—"}</div>
                       <div><div className="muted" style={{ fontSize: 11.5 }}>Lượt cập</div>{r.call || "Chưa gắn lượt cập"}</div>
                       <div><div className="muted" style={{ fontSize: 11.5 }}>Mạng</div>{r.offline ? `Nhập khi mất mạng · đồng bộ lúc ${r.syncAt || "—"}` : "Có mạng"}</div>
                     </div>

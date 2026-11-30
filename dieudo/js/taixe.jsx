@@ -6,7 +6,7 @@
 
 const sbAnon = window.supabase.createClient(window.KHO_CONFIG.supabaseUrl, window.KHO_CONFIG.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const DD_SHIFT_LABEL = { 1: "Ca 1", 2: "Ca 2" };
-const DD_DIR_SHORT = { direct: "xuất thẳng", export: "xuất bãi", import: "nhập lưu bãi" };
+const DD_DIR_SHORT = { direct: "xuất thẳng", export: "xuất bãi", import: "nhập lưu bãi", thru: "nhập rồi xuất" };
 const DD_UNASSIGN_WHY = ["Chọn nhầm", "Xe hỏng", "Đổi xe"];
 const tlContFmt = (no) => `${no.slice(0, 4)} ${no.slice(4, 10)} ${no.slice(10)}`;
 const ddCDir = (c, j) => c.dir || j.contDir;
