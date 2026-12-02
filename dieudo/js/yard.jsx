@@ -1,7 +1,7 @@
 /* Điều độ khai thác — Bãi container: sơ đồ bãi ICD VNL
    Sơ đồ vẽ lại từ bản vẽ "MB BÃI ICD 25.09.2026 - PA2" (repo ITOS, screens-hungthai.jsx):
    5 khu A–E, 81 block, sức chứa thiết kế 12.386 TEU.
-   Vị trí cont: Block – Hàng (bay: 20' số lẻ 01,03…; 40'/45' số chẵn) – Cột (1..4) – Tầng (1..5). Cont 40' chiếm 2 ô 20' liền nhau.
+   Vị trí cont: Block – Hàng (ô 01, 02, 03…; 40'/45' chiếm cặp ô 01–02, 03–04… mang số chẵn) – Cột (1..4) – Tầng (1..5).
    Đã chốt (25/11): tối đa 5 tầng. Giả định cần xác nhận: 4 cột mỗi hàng. Quy tắc xếp cont: YD_RULES — KHTH/TP bật tắt trên màn hình.
    Hệ thống là nơi ghi vị trí chính (phương án A) — xếp bãi, đảo chuyển ghi tại đây. */
 
@@ -60,24 +60,22 @@ const YD_BERTHS = [
 const ydDeg = (r) => r * 180 / Math.PI;
 
 /* ---------- Vị trí & chỉ mục ô ----------
-   Đánh số hàng (bay) theo kiểu cảng: ô 20' thứ i hiển thị số lẻ 2i−1 (01, 03, 05…);
-   cont 40'/45' nằm giữa 2 ô 20' mang số chẵn (ô 1+2 → 02, ô 2+3 → 04). Dữ liệu vẫn lưu theo chỉ số ô (pos.bay = i). */
+   Mỗi ô = 1 chỗ cont 20', đánh số liên tục 01, 02, 03… (sơ đồ chỉ ghi số lẻ, ô số chẵn vẫn có nhưng không ghi số).
+   Cont 40'/45' chiếm đúng 1 cặp ô 01–02, 03–04… và mang số chẵn của cặp (01–02 → 02). Dữ liệu lưu theo chỉ số ô (pos.bay = ô đầu). */
 const ydLen = (c) => (c.type || "").startsWith("4") ? 2 : 1;
 const ydTeu = (c) => ydLen(c);
 const ydIs45 = (c) => (c.type || "").startsWith("45");
 const ydPad = (n) => String(n).padStart(2, "0");
-const ydBayNo = (bay, L = 1) => L === 2 ? bay * 2 : bay * 2 - 1;
+const ydBayNo = (bay, L = 1) => L === 2 ? bay + 1 : bay;
 const ydLocStr = (p, c) => p ? `${p.b}-${ydPad(ydBayNo(p.bay, typeof c === "number" ? c : c ? ydLen(c) : 1))}-${p.lane}-${p.tier}` : null;
-let YD_IDX = null, YD_BAYSZ = null, YD_BTEU = null;
+let YD_IDX = null, YD_LANESZ = null, YD_BTEU = null;
 const ydInYard = () => Object.values(window.DD_CONT_REG || {}).filter(c => c.inPort && c.pos);
 const ydReindex = () => {
-  YD_IDX = new Map(); YD_BAYSZ = new Map(); YD_BTEU = {};
+  YD_IDX = new Map(); YD_LANESZ = new Map(); YD_BTEU = {};
   ydInYard().forEach(c => {
-    const L = ydLen(c), sig = L === 1 ? "20" : `40@${c.pos.bay}`;
-    for (let k = 0; k < L; k++) {
-      YD_IDX.set(`${c.pos.b}|${c.pos.bay + k}|${c.pos.lane}|${c.pos.tier}`, c.no);
-      const bk = `${c.pos.b}|${c.pos.bay + k}`; if (!YD_BAYSZ.has(bk)) YD_BAYSZ.set(bk, new Map()); YD_BAYSZ.get(bk).set(c.no, sig);
-    }
+    const L = ydLen(c);
+    for (let k = 0; k < L; k++) YD_IDX.set(`${c.pos.b}|${c.pos.bay + k}|${c.pos.lane}|${c.pos.tier}`, c.no);
+    const lk = `${c.pos.b}|${c.pos.lane}`; if (!YD_LANESZ.has(lk)) YD_LANESZ.set(lk, new Map()); YD_LANESZ.get(lk).set(c.no, L === 1 ? "20" : "40");
     YD_BTEU[c.pos.b] = (YD_BTEU[c.pos.b] || 0) + ydTeu(c);
     const loc = ydLocStr(c.pos, c); if (c.loc !== loc) c.loc = loc; /* chuẩn hoá vị trí theo cách đánh số lẻ/chẵn */
   });
@@ -93,7 +91,7 @@ const YD_RULES = [
   { id: "s45", code: "B2", name: "45' chỉ chồng với 45'", desc: "Không xếp 45' lên 40' và ngược lại", def: "block" },
   { id: "fe", code: "B3", name: "Không xếp cont hàng lên cont rỗng", desc: "Cont nặng không đè lên cont nhẹ", def: "block" },
   { id: "frot", code: "B5", name: "Không đè lên Flat rack / Open top", desc: "Không xếp cont nào lên trên cont FR, OT", def: "block" },
-  { id: "baysz", code: "B6", name: "Mỗi hàng chỉ 1 cỡ cont", desc: "Hàng đã có cont 20' thì không xếp 40' và ngược lại (tính mọi cột, mọi tầng của hàng đó)", def: "block" },
+  { id: "lanesz", code: "B6", name: "Mỗi dãy chỉ 1 cỡ cont", desc: "Dãy (cột C1–C4 của block) đã có cont 20' thì chỉ xếp 20', đã có 40'/45' thì chỉ xếp 40'/45' — tính mọi hàng, mọi tầng của dãy. Gợi ý ô trống ưu tiên 20' ở dãy ngoài cùng (C1, C4)", def: "block" },
   { id: "line", code: "C1", name: "Cùng ngăn cùng hãng tàu", desc: "Cảnh báo khi xếp lên cont khác hãng tàu; gợi ý ưu tiên block có cùng hãng", def: "warn" },
   { id: "group", code: "C2–C3", name: "Gom theo job / khách hàng", desc: "Cảnh báo khi xếp lên cont khác job; gợi ý ưu tiên block có cont cùng job, cùng khách hàng", def: "warn" },
   { id: "pick", code: "C4", name: "Không đè cont sắp lấy", desc: "Cảnh báo khi xếp lên cont (ở bất kỳ tầng dưới) đang có lệnh luân chuyển hoặc lệnh hãng tàu lấy ra còn hiệu lực", def: "warn" },
@@ -125,17 +123,12 @@ const ydRules = (c, b, bay, lane, tier, opts = {}) => {
     if (c.line && u.line && c.line !== "—" && u.line !== "—" && c.line !== u.line) add("line", `Xếp lên cont hãng ${u.line} (cont này hãng ${c.line})`);
     if (c.job && u.job && c.job !== u.job) add("group", `Xếp lên cont khác job (${u.job})`);
   });
-  const sig = L === 1 ? "20" : `40@${bay}`;
-  if (!YD_BAYSZ) ydReindex();
-  for (let k = 0; k < L; k++) {
-    const m = YD_BAYSZ.get(`${b}|${bay + k}`); let bad = null;
-    if (m) for (const [no, s] of m) if (no !== c.no && s !== sig) { bad = s; break; }
-    if (bad && opts.audit) { /* kiểm tra cont đang nằm sẵn: chỉ báo cont thuộc nhóm cỡ ít hơn trong hàng đó */
-      const n = {}; m.forEach(s => { n[s] = (n[s] || 0) + 1; });
-      if ((n[sig] || 0) > Math.max(...Object.entries(n).filter(([s]) => s !== sig).map(([, v]) => v))) bad = null;
-    }
-    if (bad) { add("baysz", bad === "20" ? `Hàng ${ydPad(ydBayNo(bay + k))} đang xếp cont 20'` : sig === "20" ? `Hàng ${ydPad(ydBayNo(bay))} đang thuộc vị trí cont 40'` : `Lệch với cont 40' cùng hàng (vị trí ${ydPad(ydBayNo(Number(bad.slice(3)), 2))})`); break; }
-  }
+  if (!YD_LANESZ) ydReindex();
+  { const sig = L === 1 ? "20" : "40", m = YD_LANESZ.get(`${b}|${lane}`), n = { 20: 0, 40: 0 };
+    if (m) m.forEach((sz, no) => { if (no !== c.no) n[sz]++; });
+    const other = sig === "20" ? "40" : "20";
+    /* dãy trống hoặc cùng cỡ: được xếp; dãy đang trộn (dữ liệu cũ): chỉ nhận cỡ đang chiếm đa số, báo cont thuộc nhóm ít hơn */
+    if (n[other] > n[sig]) add("lanesz", `Dãy C${lane} block ${b} đang xếp cont ${other === "20" ? "20'" : "40'/45'"} (${n[other]} cont)`); }
   if (ydMode("pick") !== "off") for (let t = tier - 1; t >= 1; t--) {
     const nos = [...new Set(Array.from({ length: L }, (_, k) => ydAt(b, bay + k, lane, t)).filter(Boolean))];
     const lcOf = (n) => typeof ydOpenLc === "function" ? ydOpenLc(n) : null;
@@ -154,6 +147,7 @@ const ydCheck = (c, b, bay, lane, tier) => {
   const blk = YD_BLK[b]; if (!blk) return "Block không tồn tại";
   const L = ydLen(c);
   if (bay < 1 || bay + L - 1 > blk.rows) return L === 2 ? "Cont 40' cần 2 ô 20' liền nhau" : "Ngoài phạm vi block";
+  if (L === 2 && bay % 2 === 0) return "Cont 40'/45' đặt theo cặp ô 01–02, 03–04…";
   if (tier > YD_TIERS) return `Vượt ${YD_TIERS} tầng`;
   for (let k = 0; k < L; k++) {
     const o = ydAt(b, bay + k, lane, tier); if (o && o !== c.no) return "Ô đã có cont";
@@ -170,7 +164,8 @@ const ydFindSlot = (c, blocks, skip) => {
   let fb = null;
   for (const b of blocks) {
     const blk = YD_BLK[b]; if (!blk) continue;
-    for (let tier = 1; tier <= YD_TIERS; tier++) for (let bay = 1; bay <= blk.rows; bay++) for (let lane = 1; lane <= YD_LANES; lane++) {
+    const lanes = Array.from({ length: YD_LANES }, (_, i) => i + 1).sort((x, y) => { const d = (l) => Math.min(l - 1, YD_LANES - l); return ydLen(c) === 1 ? d(x) - d(y) : d(y) - d(x); });
+    for (let tier = 1; tier <= YD_TIERS; tier++) for (const lane of lanes) for (let bay = 1; bay <= blk.rows; bay++) {
       if (skip && skip.b === b && skip.bay === bay && skip.lane === lane && skip.tier === tier) continue;
       if (ydCheck(c, b, bay, lane, tier)) continue;
       const warn = ydWarn(c, b, bay, lane, tier);
@@ -262,27 +257,25 @@ function YdMap({ stats, pick, onPick, focus, hl, view }) {
 
 /* ---------- Mặt cắt block: hàng × cột, theo tầng ---------- */
 const YD_LINE_COL = { Maersk: "#3B82F6", ONE: "#EC4899", "CMA CGM": "#1E3A8A", "Wan Hai": "#F97316", Evergreen: "#16A34A", COSCO: "#0EA5E9", MSC: "#A16207", "Yang Ming": "#7C3AED" };
-function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn }) {
+function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn, picked }) {
   const blk = YD_BLK[b]; ydReindex();
-  const cell = 26;
-  const [even, setEven] = React.useState(() => { try { return localStorage.getItem("yd-even") === "1"; } catch (e) { return false; } });
-  const togEven = () => { const v = !even; setEven(v); try { localStorage.setItem("yd-even", v ? "1" : "0"); } catch (e) {} };
+  const cell = 26; /* 1 ô = vị trí 20' (số lẻ); 40'/45' chiếm 2 ô liền = vị trí số chẵn — không ghi số chẵn */
   const pickSlot = (pos) => { if (ydConfirmWarn(placing, pos)) onSlot(pos); };
   return (
     <div>
       <div className="row" style={{ gap: 6, marginBottom: 8, alignItems: "center", flexWrap: "wrap" }}>
         <span className="muted" style={{ fontSize: 12 }}>Tầng</span>
         {Array.from({ length: YD_TIERS }, (_, i) => i + 1).map(t => <button key={t} className={`btn btn-sm ${tier === t ? "primary" : ""}`} style={{ minWidth: 32 }} onClick={() => setTier(t)}>{t}</button>)}
-        <label className="muted" style={{ fontSize: 11.5, marginLeft: "auto", display: "inline-flex", gap: 4, alignItems: "center", cursor: "pointer" }} title="Số chẵn = vị trí cont 40'/45' (nằm giữa 2 ô 20')"><input type="checkbox" checked={even} onChange={togEven} />Hiện số chẵn</label>
-        <span className="muted" style={{ fontSize: 11.5 }}>Hàng 01–{ydPad(ydBayNo(blk.rows))} · cột 1–{YD_LANES}</span>
+        <span className="muted" style={{ fontSize: 11.5, marginLeft: "auto" }}>Hàng 01–{ydPad(blk.rows)} · cột 1–{YD_LANES}</span>
       </div>
       <div style={{ overflowX: "auto", paddingBottom: 6 }}>
         <div style={{ display: "grid", gridTemplateColumns: `28px repeat(${blk.rows}, ${cell}px)`, gap: 2, width: "max-content" }}>
-          <div></div>{Array.from({ length: blk.rows }, (_, i) => <div key={i} className="mono muted" style={{ fontSize: 9.5, textAlign: "center", position: "relative" }}>{ydPad(ydBayNo(i + 1))}
-            {even && i < blk.rows - 1 && <span style={{ position: "absolute", right: -7, top: -9, fontSize: 8, color: "#B45309", width: 12, textAlign: "center" }}>{ydPad(ydBayNo(i + 1, 2))}</span>}</div>)}
+          <div style={{ gridColumn: 1, gridRow: 1 }}></div>{Array.from({ length: blk.rows }, (_, i) => <React.Fragment key={i}>
+            <div className="mono muted" style={{ gridColumn: i + 2, gridRow: 1, fontSize: 9.5, textAlign: "center" }} title={`Ô ${ydPad(i + 1)}`}>{(i + 1) % 2 ? ydPad(i + 1) : ""}</div>
+          </React.Fragment>)}
           {Array.from({ length: YD_LANES }, (_, li) => li + 1).map(lane => (
             <React.Fragment key={lane}>
-              <div className="mono muted" style={{ fontSize: 10, alignSelf: "center" }}>C{lane}</div>
+              <div className="mono muted" style={{ gridColumn: 1, gridRow: lane + 1, fontSize: 10, alignSelf: "center" }}>C{lane}</div>
               {Array.from({ length: blk.rows }, (_, bi) => bi + 1).map(bay => {
                 const no = ydAt(b, bay, lane, tier); const c = no && DD_CONT_REG[no];
                 const head = c && c.pos.bay === bay;
@@ -291,16 +284,16 @@ function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn }) {
                 const why = placing && !no ? ydCheck(placing, b, bay, lane, tier) : "x";
                 const ok = placing && !no && !why;
                 const warn = ok ? ydWarn(placing, b, bay, lane, tier) : [];
-                const isSel = c && sel === c.no;
+                const isSel = c && sel === c.no, isPick = c && picked && picked.has(c.no);
                 const bg = c ? (YD_LINE_COL[c.line] || "#64748B") : ok ? (warn.length ? "#FDE68A" : "#BBF7D0") : "#F1F5F9";
                 const dim = c && hlFn && !hlFn(c);
                 return (
-                  <div key={bay} title={c ? `${tlContFmt(c.no)} · ${c.type} · ${c.fe === "F" ? "Hàng" : "Rỗng"} · ${c.line} · ${ydLocStr(c.pos, c)}${L === 2 ? ` (chiếm ô ${ydPad(ydBayNo(bay))} + ${ydPad(ydBayNo(bay + 1))})` : ""}` : ok ? `Chọn ô ${ydLocStr({ b, bay, lane, tier }, placing)}${warn.length ? `\nCảnh báo: ${warn.join("; ")}` : ""}` : placing ? why : `${b}-${ydPad(ydBayNo(bay))}-${lane}-${tier} · trống`}
+                  <div key={bay} title={c ? `${tlContFmt(c.no)} · ${c.type} · ${c.fe === "F" ? "Hàng" : "Rỗng"} · ${c.line} · ${ydLocStr(c.pos, c)}${L === 2 ? ` (chiếm ô ${ydPad(bay)} + ${ydPad(bay + 1)})` : ""}` : ok ? `Chọn ô ${ydLocStr({ b, bay, lane, tier }, placing)}${warn.length ? `\nCảnh báo: ${warn.join("; ")}` : ""}` : placing ? why : `${b}-${ydPad(bay)}-${lane}-${tier} · trống`}
                     onClick={() => c ? onCont(c.no) : ok && pickSlot({ b, bay, lane, tier })}
-                    style={{ gridColumn: L === 2 ? "span 2" : undefined, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
-                      outline: isSel ? "2px solid #DC2626" : ok ? `1px dashed ${warn.length ? "#B45309" : "#16A34A"}` : "none", outlineOffset: -1,
+                    style={{ gridColumn: `${bay + 1} / span ${L === 2 ? 2 : 1}`, gridRow: lane + 1, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
+                      outline: isPick ? "3px solid #F59E0B" : isSel ? "2px solid #DC2626" : ok ? `1px dashed ${warn.length ? "#B45309" : "#16A34A"}` : "none", outlineOffset: -1,
                       color: "#fff", fontSize: 8.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Geist Mono',monospace" }}>
-                    {c ? <>{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-4, -1)}</span>}</> : ""}
+                    {c ? <>{isPick ? "✓" : ""}{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-4, -1)}</span>}</> : ""}
                   </div>);
               })}
             </React.Fragment>
@@ -311,7 +304,7 @@ function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn }) {
         {Object.entries(YD_LINE_COL).map(([l, col]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: col, display: "inline-block" }}></i>{l}</span>)}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#BBF7D0", border: "1px dashed #16A34A", display: "inline-block" }}></i>Ô hợp lệ</span>}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#FDE68A", border: "1px dashed #B45309", display: "inline-block" }}></i>Được xếp nhưng có cảnh báo</span>}
-        <span className="muted" style={{ marginLeft: "auto" }}>1 ô = vị trí 20' (số lẻ) · 40' = khối 2 ô (số chẵn) · 45' viền nét đứt · chữ E = rỗng</span>
+        <span className="muted" style={{ marginLeft: "auto" }}>1 ô = 1 chỗ 20' (chỉ ghi số lẻ) · 40'/45' chiếm cặp ô 01–02, 03–04… · 45' viền nét đứt · chữ E = rỗng</span>
       </div>
     </div>
   );
@@ -334,6 +327,8 @@ const DdYardMapScreen = ({ go }) => {
   const [f, setF] = React.useState({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "" });
   const [hist, setHist] = React.useState(null);   /* số cont đang xem lịch sử */
   const [moving, setMoving] = React.useState(null); /* { conts, done } — luân chuyển nhiều cont */
+  const [multi, setMulti] = React.useState(false);   /* chọn nhiều cont trên sơ đồ (qua nhiều tầng / block) */
+  const [picks, setPicks] = React.useState([]);
   ydReindex();
   const inYard = ydInYard();
   const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos);
@@ -360,7 +355,7 @@ const DdYardMapScreen = ({ go }) => {
   const openLc = DD_YARD_MOVES.filter(l => l.status === "open").length;
   const hlTxt = [f.line && `hãng ${f.line}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.fe && (f.fe === "F" ? "hàng" : "rỗng"), f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.job].filter(Boolean).join(" · ");
   const exportMap = (blocks, name) => ydExportMap({ blocks, name, hlFn, filterTxt: hlTxt }).then(r => flash(`Đã xuất sơ đồ ${name}: ${r.conts} cont · ${r.sheets} sheet`), e => flash(e.message || "Không xuất được"));
-  const startPlace = (c, b) => { setPlacing(c); setSel(c.no); const s = ydSuggest(c, 1)[0]; const blk = b || (s && s.b); if (blk) { setPick(blk); setView(YD_BLK[blk].yard); setTier((ydFirstFree(c, blk) || { tier: 1 }).tier); } setTab("map"); };
+  const startPlace = (c, b) => { setMulti(false); setPlacing(c); setSel(c.no); const s = ydSuggest(c, 1)[0]; const blk = b || (s && s.b); if (blk) { setPick(blk); setView(YD_BLK[blk].yard); setTier((ydFirstFree(c, blk) || { tier: 1 }).tier); } setTab("map"); };
   const doPlace = (pos) => {
     const c = placing; const moving = !!c.pos;
     const warn = ydPlace(c, pos, DD_ME.id, moving ? "Đảo chuyển" : "Hạ bãi");
@@ -370,6 +365,11 @@ const DdYardMapScreen = ({ go }) => {
 
   const Kpi = ({ l, v, d, c }) => <div className="card" style={{ padding: "10px 14px" }}><div className="muted" style={{ fontSize: 11.5 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 700, color: c }}>{v}</div><div className="muted" style={{ fontSize: 11 }}>{d}</div></div>;
   const blk = YD_BLK[pick];
+  const pickSet = new Set(picks);
+  const pickConts = picks.map(no => DD_CONT_REG[no]).filter(c => c && c.inPort && c.pos);
+  const togPick = (no) => setPicks(p => p.includes(no) ? p.filter(x => x !== no) : [...p, no]);
+  const tierConts = blk ? inYard.filter(c => c.pos.b === blk.id && c.pos.tier === tier) : [];
+  const exportPicks = () => ydExportList(pickConts, "", "Cont_chon_tren_so_do").then(() => flash(`Đã xuất ${pickConts.length} cont ra Excel (theo mẫu tạo job)`), e => flash(e.message || "Không xuất được"));
 
   return (
     <div className="page" style={{ maxWidth: 1560 }}>
@@ -434,15 +434,27 @@ const DdYardMapScreen = ({ go }) => {
               {blk && (<>
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <h3 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }} className="mono">Block {blk.id}<button className="btn btn-sm" style={{ fontFamily: "inherit" }} onClick={() => exportMap([blk.id], `Block ${blk.id}`)}><Icon name="download" size={12}/> Xuất</button></h3>
+                    <h3 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }} className="mono">Block {blk.id}<button className="btn btn-sm" style={{ fontFamily: "inherit" }} onClick={() => exportMap([blk.id], `Block ${blk.id}`)}><Icon name="download" size={12}/> Xuất</button><button className={`btn btn-sm ${multi ? "primary" : ""}`} style={{ fontFamily: "inherit" }} disabled={!!placing} title="Bấm vào cont để chọn / bỏ chọn — chọn được qua nhiều tầng, nhiều block" onClick={() => { setMulti(m => !m); setSel(null); }}>{multi ? "✓ Đang chọn nhiều" : "Chọn nhiều"}</button></h3>
                     <span className="muted" style={{ fontSize: 12 }}>{YD_YARDS[blk.yard].zone} · {ydKind(blk.id)}</span>
                   </div>
                   <div style={{ fontSize: 12.5, marginTop: 4 }}><b>{stats[blk.id].teu}</b> / {blk.cap} TEU · {stats[blk.id].n} cont · {Math.round(stats[blk.id].pct * 100)}% · {blk.rows} hàng</div>
                   <div style={{ height: 6, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6 }}><div style={{ width: Math.min(100, stats[blk.id].pct * 100) + "%", height: "100%", borderRadius: 3, background: ydHeat(stats[blk.id].pct) }}></div></div>
                 </div>
-                <YdBayView b={blk.id} tier={tier} setTier={setTier} sel={sel} onCont={(no) => { if (!placing) setSel(no); }} placing={placing} onSlot={doPlace} hlFn={hlFn} />
+                {multi && <div className="row" style={{ gap: 8, alignItems: "center", fontSize: 12 }}>
+                  <span className="muted">Bấm cont để chọn / bỏ chọn.</span>
+                  <button className="btn btn-sm" disabled={!tierConts.length} onClick={() => setPicks(p => [...new Set([...p, ...tierConts.map(c => c.no)])])}>Chọn cả tầng {tier} ({tierConts.length})</button>
+                  {tierConts.some(c => pickSet.has(c.no)) && <button className="btn btn-sm ghost" onClick={() => setPicks(p => p.filter(no => !tierConts.some(c => c.no === no)))}>Bỏ chọn tầng {tier}</button>}
+                </div>}
+                <YdBayView b={blk.id} tier={tier} setTier={setTier} sel={sel} picked={multi || picks.length ? pickSet : null} onCont={(no) => { if (placing) return; if (multi) togPick(no); else setSel(no); }} placing={placing} onSlot={doPlace} hlFn={hlFn} />
+                {picks.length > 0 && <div style={{ position: "sticky", bottom: 0, zIndex: 3, padding: "10px 12px", borderRadius: "var(--r-sm)", background: "#FFFBEB", border: "1px solid #FCD34D", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <b style={{ fontSize: 13 }}>{pickConts.length} cont đã chọn</b>
+                  <span className="muted" style={{ fontSize: 11.5 }}>{[...new Set(pickConts.map(c => c.pos.b))].slice(0, 6).join(", ")}</span>
+                  <button className="btn btn-sm primary" style={{ marginLeft: "auto" }} disabled={!pickConts.length} onClick={exportPicks}><Icon name="download" size={12}/> Xuất Excel</button>
+                  {ydCanMove() && (() => { const mv = pickConts.filter(c => !ydOpenLc(c.no)); return <button className="btn btn-sm accent" disabled={!mv.length} title={mv.length < pickConts.length ? `${pickConts.length - mv.length} cont đang trong lệnh luân chuyển khác — bỏ qua` : ""} onClick={() => setMoving({ conts: mv, done: () => setPicks([]) })}>Luân chuyển {mv.length}</button>; })()}
+                  <button className="btn btn-sm ghost" onClick={() => setPicks([])}>Bỏ chọn</button>
+                </div>}
               </>)}
-              {selC && !placing && (
+              {selC && !placing && !multi && (
                 <div className="card" style={{ padding: 14, background: "var(--bg-canvas)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}><b className="mono" style={{ fontSize: 16 }}>{tlContFmt(selC.no)}</b><button className="icon-btn" onClick={() => setSel(null)}><Icon name="x" size={14}/></button></div>
                   <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "4px 10px", fontSize: 12.5, marginTop: 8 }}>

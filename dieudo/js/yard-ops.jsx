@@ -69,17 +69,21 @@ const ydSheet = (X, title, sub, head, rows, widths) => {
   ws["!cols"] = (widths || head.map(() => 14)).map(w => ({ wch: w }));
   return ws;
 };
-const YD_LIST_HEAD = ["STT", "Số cont", "Loại", "Cỡ", "Hàng/Rỗng", "Hãng tàu", "Khách hàng", "Job", "Mã booking", "Số seal", "Tình trạng cont", "Trạng thái", "Khu", "Block", "Hàng", "Cột", "Tầng", "Vị trí", "Vào bãi", "Số ngày lưu", "Qua", "Lệnh luân chuyển"];
-const YD_LIST_W = [5, 14, 7, 5, 9, 11, 22, 15, 15, 12, 16, 12, 6, 7, 6, 5, 5, 13, 17, 10, 22, 18];
+/* Danh sách cont xuất ra: 14 cột đầu đúng mẫu nhập khi tạo job (DD_CONT_TPL) → dán / nhập lại được ngay khi tạo job;
+   phía sau thêm cột của bãi (hệ thống đọc theo tên cột, cột thêm tự bỏ qua) */
+const YD_LIST_HEAD = [...DD_CONT_TPL, "Trạng thái", "Vị trí bãi", "Block", "Hàng (bay)", "Cột", "Tầng", "Job", "Khách hàng", "Vào bãi", "Số ngày lưu", "Qua", "Lệnh luân chuyển"];
+const YD_LIST_W = [5, 15, 8, 8, 9, 9, 11, 11, 13, 16, 15, 12, 10, 14, 12, 13, 7, 9, 5, 5, 15, 22, 17, 10, 22, 18];
 const ydListRow = (c, i) => {
   const jc = ydJobCont(c), p = c.pos, lc = ydOpenLc(c.no);
-  return [i + 1, c.no, c.type || "", ydSize(c), ydFeTxt(c.fe), c.line || "", c.customer ? ddCus(c.customer).name : "", c.job || "", jc.booking || "", c.seal || jc.seal || "", jc.cond || "",
-    p ? "Trong bãi" : "Chờ xếp bãi", p ? (YD_BLK[p.b] || {}).yard || "" : "", p ? p.b : "", p ? ydPad(ydBayNo(p.bay, ydLen(c))) : "", p ? p.lane : "", p ? p.tier : "", c.loc || "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
+  return [i + 1, c.no, c.type || jc.iso || "", Number(ydSize(c)), c.fe === "E" ? "MTY" : "FCL", c.wt ?? jc.wt ?? "", jc.dest || c.dest || "", c.line || jc.line || "", c.seal || jc.seal || "", jc.cond || "", jc.booking || "", "", c.truck || jc.truck || "", "",
+    p ? "Trong bãi" : "Chờ xếp bãi", c.loc || "", p ? p.b : "", p ? ydPad(ydBayNo(p.bay, ydLen(c))) : "", p ? p.lane : "", p ? p.tier : "", c.job || "", c.customer ? ddCus(c.customer).name : "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
 };
-const ydExportList = (rows, filterTxt) => ddLoadXlsx().then(X => {
+/* Sheet danh sách theo mẫu: dòng 1 là tiêu đề cột y như file mẫu tạo job */
+const ydTplSheet = (X, rows) => { const ws = X.utils.aoa_to_sheet([YD_LIST_HEAD, ...rows.map(ydListRow)]); ws["!cols"] = YD_LIST_W.map(w => ({ wch: w })); return ws; };
+const ydExportList = (rows, filterTxt, fname) => ddLoadXlsx().then(X => {
   const wb = X.utils.book_new();
-  X.utils.book_append_sheet(wb, ydSheet(X, "DANH SÁCH CONT TRONG BÃI · ICD VNL", `Xuất lúc ${ddNow()} · ${rows.length} cont · ${filterTxt || "không lọc"}`, YD_LIST_HEAD, rows.map(ydListRow), YD_LIST_W), "Danh sách cont");
-  X.writeFile(wb, `Cont_trong_bai_${ydStamp()}.xlsx`);
+  X.utils.book_append_sheet(wb, ydTplSheet(X, rows), "Danh sach cont");
+  X.writeFile(wb, `${fname || "Cont_trong_bai"}_${ydStamp()}.xlsx`);
 });
 
 /* Xuất SƠ ĐỒ BÃI ra Excel: mỗi block 1 sheet, vẽ lưới hàng × cột cho từng tầng (tầng cao ở trên, như nhìn mặt cắt),
@@ -125,7 +129,7 @@ const ydExportMap = ({ blocks, name, hlFn, filterTxt }) => ddLoadXlsx().then(X =
   });
   /* Danh sách cont của phạm vi */
   const list = [...inYard].sort((a, b) => a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.lane - b.pos.lane || a.pos.tier - b.pos.tier);
-  X.utils.book_append_sheet(wb, ydSheet(X, `DANH SÁCH CONT · ${name.toUpperCase()}`, sub, YD_LIST_HEAD, list.map(ydListRow), YD_LIST_W), "Danh sách cont");
+  X.utils.book_append_sheet(wb, ydTplSheet(X, list), "Danh sach cont");
   X.writeFile(wb, `So_do_bai_${name.replace(/[^\wÀ-ỹ]+/g, "_")}_${ydStamp()}.xlsx`);
   return { sheets: wb.SheetNames.length, conts: inYard.length };
 });
