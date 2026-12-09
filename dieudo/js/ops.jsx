@@ -294,14 +294,14 @@ const DdApprovalsScreen = ({ go, ctx }) => {
             <div key={g.order} className="card">
               <div className="card-head">
                 <div><h3><span className="mono">{g.order}</span> · {o.date?.slice(0, 5)} {DD_SHIFTS[(o.shift || 1) - 1].label} · {ddCusShort(j.customer)} · {j.cargo}</h3>
-                  <div className="sub">{g.recs.length} mẻ chờ duyệt · <b className="mono">{tlFmt(total)} {u}</b> · tổ: {o.tally?.map(t => ddPerson(t).name).join(", ")} · cách ghi nhận: {DD_MEASURE[ddMeasure(j)]}</div></div>
+                  <div className="sub">{g.recs.length} mẻ chờ duyệt · <b className="mono">{tlFmt(total)} {u}{ddCntUnit(j) ? ` · ${ddCntFmt(ddCntSum(g.recs))} ${ddCntUnit(j)}` : ""}</b> · tổ: {o.tally?.map(t => ddPerson(t).name).join(", ")} · cách ghi nhận: {DD_MEASURE[ddMeasure(j)]}</div></div>
                 <div className="row" style={{ gap: 6 }}>
                   <button className="btn btn-sm" onClick={() => go("dd-job-detail", { id: j.id })}>Mở job</button>
                   <button className="btn btn-sm primary" onClick={() => { const ok = g.recs.filter(r => !r.review); const t = ok.reduce((x, r) => x + r.qty, 0); ok.forEach(r => r.status = "ok"); ddLogJob(j.id, `Duyệt sản lượng ${g.order}: ${tlFmt(t)} ${u}${ok.length < g.recs.length ? ` · ${g.recs.length - ok.length} dòng cần xem lại, chưa duyệt` : ""}`); refresh(`Đã duyệt ${tlFmt(t)} ${u} của ${g.order}`); }}><Icon name="check" size={12}/> Duyệt cả ca{g.recs.some(r => r.review) ? " (trừ dòng cần xem lại)" : ""}</button>
                 </div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))", gap: 10, padding: "0 18px 12px" }}>
-                {[["Mục tiêu ca", ddTargetTxt(o, u), o.equip?.join(", ")], ["Đã ghi trong ca", `${tlFmt(caSum)} ${u}`, `${o.target > 0 ? `${pct}% mục tiêu · ` : ""}đã duyệt ${tlFmt(okSum)} ${u}`], ["Luỹ kế job", `${tlFmt(j.actual)} / ${tlFmt(j.plan)} ${u}`, `${Math.round(j.actual / j.plan * 100)}% kế hoạch · ${j.from} → ${j.to}`], ["Lượt cập · sà lan", calls.length ? calls.join(", ") : "Chưa có lượt cập", [...new Set(g.recs.map(r => r.plate))].join(", ")]].map(([l, v, d]) => (
+                {[["Mục tiêu ca", ddTargetTxt(o, u), o.equip?.join(", ")], ["Đã ghi trong ca", `${tlFmt(caSum)} ${u}`, `${o.target > 0 ? `${pct}% mục tiêu · ` : ""}đã duyệt ${tlFmt(okSum)} ${u}`], ["Luỹ kế job", `${tlFmt(j.actual)} / ${tlFmt(j.plan)} ${u}`, `${ddCntUnit(j) ? `${ddCntProg(j)} · ` : ""}${Math.round(j.actual / j.plan * 100)}% kế hoạch · ${j.from} → ${j.to}`], ["Lượt cập · sà lan", calls.length ? calls.join(", ") : "Chưa có lượt cập", [...new Set(g.recs.map(r => r.plate))].join(", ")]].map(([l, v, d]) => (
                   <div key={l} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div className="muted" style={{ fontSize: 11.5 }}>{l}</div><div className="mono" style={{ fontSize: 14, fontWeight: 600, marginTop: 2 }}>{v}</div><div className="muted" style={{ fontSize: 11 }}>{d}</div></div>))}
               </div>
               <div className="tbl-wrap"><table className="tbl">
@@ -313,7 +313,7 @@ const DdApprovalsScreen = ({ go, ctx }) => {
                     <td style={{ fontSize: 12.5 }}>{ddPerson(r.by).name}</td>
                     <td style={{ fontSize: 12.5 }}><b className="mono">{r.plate}</b><div className="muted mono" style={{ fontSize: 11 }}>{r.call || "chưa có lượt cập"}</div></td>
                     <td style={{ fontSize: 12 }}>{DD_MEASURE[r.meth || ddMeasure(j)]}<div className="muted" style={{ fontSize: 11 }}>{r.billNo ? `Bill ${r.billNo}` : r.src === "auto" ? "Tự động từ cân" : "Nhập tay"}</div></td>
-                    <td className="mono" style={{ textAlign: "right" }}>{tlFmt(r.qty)} {u}</td>
+                    <td className="mono" style={{ textAlign: "right" }}>{tlFmt(r.qty)} {u}{ddCntUnit(j) && <div style={{ fontSize: 11.5, color: r.cnt == null ? "var(--st-danger)" : "var(--t-secondary)" }}>{r.cnt != null ? `${ddCntFmt(r.cnt)} ${ddCntUnit(j)}` : `chưa có số ${ddCntUnit(j)}`}</div>}</td>
                     <td>{r.review && <span className="badge danger">Cần xem lại</span>}{r.offList && <span className="badge warning">Xe ngoài DS</span>}{r.offline && <span className="badge neutral">Nhập offline</span>}{(r.hist || []).length > 0 && <span className="badge accent">Đã sửa {r.hist.length} lần</span>}{r.note && <div className="muted" style={{ fontSize: 11 }}>{r.note}</div>}</td>
                     <td onClick={e => e.stopPropagation()}><div className="row" style={{ gap: 6, justifyContent: "flex-end" }}><button className="btn btn-sm ghost" onClick={() => setOpen(isOpen ? null : "rec:" + r.id)}>{isOpen ? "Ẩn chi tiết" : "Chi tiết"}</button><button className={`btn btn-sm ${r.review ? "" : "ghost"}`} onClick={() => { r.review = !r.review; ddLogJob(r.job, `${r.review ? "Đánh dấu cần xem lại" : "Bỏ đánh dấu xem lại"}: ${r.plate} ${tlFmt(r.qty)} ${u} (${r.at.slice(-5)}) của ${g.order}`); refresh(r.review ? "Đã đánh dấu cần xem lại" : "Đã bỏ đánh dấu"); }}>{r.review ? "✓ Cần xem lại" : "Cần xem lại"}</button></div></td>
                   </tr>
@@ -349,14 +349,14 @@ const DdApprovalsScreen = ({ go, ctx }) => {
                     <td className="mono" style={{ fontSize: 12 }}>{q.id}<div className="muted" style={{ fontSize: 11 }}>{q.at.slice(-5)}</div></td>
                     <td className="mono" style={{ fontSize: 12 }}>{q.order}</td>
                     <td style={{ fontSize: 12.5 }}>{ddPerson(q.by).name}<div className="muted" style={{ fontSize: 11 }}>{r.plate} · bản ghi {r.at?.slice(-5)}</div><div className="muted" style={{ fontSize: 11 }}>{DD_MEASURE[r.meth || ddMeasure(DD_JOBS.find(x => x.id === q.job))]} · {r.src === "auto" ? "tự động từ cân" : "nhập tay"}{r.call ? ` · ${r.call}` : ""}</div></td>
-                    <td className="mono"><s className="muted">{tlFmt(q.from)}</s> → <b>{tlFmt(q.to)}</b> {u}<div className="muted" style={{ fontSize: 11 }}>chênh {q.to - q.from > 0 ? "+" : ""}{tlFmt(q.to - q.from)} {u}</div></td>
+                    <td className="mono"><s className="muted">{tlFmt(q.from)}</s> → <b>{tlFmt(q.to)}</b> {u}{q.cntTo !== undefined && <div style={{ fontSize: 11.5 }}><s className="muted">{q.cntFrom != null ? ddCntFmt(q.cntFrom) : "—"}</s> → <b>{ddCntFmt(q.cntTo)}</b> {ddCntUnit(DD_JOBS.find(x => x.id === q.job)) || ""}</div>}<div className="muted" style={{ fontSize: 11 }}>chênh {q.to - q.from > 0 ? "+" : ""}{tlFmt(q.to - q.from)} {u}</div></td>
                     <td style={{ fontSize: 12.5 }}>{q.reason}</td>
                     <td><div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
                       <button className="btn btn-sm" onClick={() => setOpen(q.id)}>Từ chối</button>
                       <button className="btn btn-sm primary" onClick={() => {
                         const j = DD_JOBS.find(x => x.id === q.job); j.actual = Math.round((j.actual - r.qty + q.to) * 1000) / 1000;
-                        r.hist = [...(r.hist || []), { at: ddNow(), by: DD_ME.id, from: r.qty, to: q.to, kind: `KHTH duyệt yêu cầu sửa ${q.id}: ${q.reason}` }]; r.prev = r.qty; r.qty = q.to; r.status = ddRecOpenStatus(DD_ORDERS.find(x => x.id === r.order)); q.status = "approved";
-                        ddLogJob(j.id, `Duyệt sửa bản ghi ${q.order}: ${tlFmt(q.from)} → ${tlFmt(q.to)} ${u}`); refresh("Đã duyệt sửa bản ghi");
+                        r.hist = [...(r.hist || []), { at: ddNow(), by: DD_ME.id, from: r.qty, to: q.to, kind: `KHTH duyệt yêu cầu sửa ${q.id}: ${q.reason}` }]; r.prev = r.qty; r.qty = q.to; if (q.cntTo !== undefined) { r.cntPrev = r.cnt ?? null; r.cnt = q.cntTo; } r.status = ddRecOpenStatus(DD_ORDERS.find(x => x.id === r.order)); q.status = "approved";
+                        ddLogJob(j.id, `Duyệt sửa bản ghi ${q.order}: ${tlFmt(q.from)} → ${tlFmt(q.to)} ${u}${q.cntTo !== undefined ? ` · số ${ddCntUnit(j)} ${q.cntFrom != null ? ddCntFmt(q.cntFrom) : "—"} → ${ddCntFmt(q.cntTo)}` : ""}`); refresh("Đã duyệt sửa bản ghi");
                       }}>Duyệt sửa</button>
                     </div></td>
                   </tr>
