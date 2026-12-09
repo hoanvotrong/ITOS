@@ -66,7 +66,7 @@ const DdServiceScreen = ({ svc, go }) => {
               <tbody>{[...recs].sort((a, b) => a.at < b.at ? 1 : -1).map(r => { const j = DD_JOBS.find(x => x.id === r.job); return (
                 <tr key={r.id}><td className="mono" style={{ fontSize: 12 }}>{r.at.slice(-5)}</td><td className="mono" style={{ fontSize: 12 }}>{r.order}</td><td style={{ fontSize: 12.5 }}>{ddPerson(r.by).name}</td>
                   <td className="mono" style={{ fontSize: 12 }}>{r.cont ? tlContFmt(r.cont) : ""}{r.cont && r.plate ? " → " : ""}{r.plate || (r.cont ? "hạ bãi" : "")}</td>
-                  <td className="mono" style={{ textAlign: "right" }}>{r.cont ? "1 cont" : `${tlFmt(r.qty)} ${ddUnit(j)}`}</td></tr>); })}</tbody>
+                  <td className="mono" style={{ textAlign: "right" }}>{r.cont ? "1 cont" : `${tlFmt(r.qty)} ${ddUnit(j)}${ddCntUnit(j) && r.cnt != null ? ` · ${ddCntFmt(r.cnt)} ${ddCntUnit(j)}` : ""}`}</td></tr>); })}</tbody>
             </table></div>
           </div>
         </div>

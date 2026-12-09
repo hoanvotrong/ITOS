@@ -79,6 +79,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   const [yq, setYq] = React.useState("");
   const [q, setQ] = React.useState("");
   const [msg, setMsg] = React.useState(null);
+  const [cntIn, setCntIn] = React.useState(null); /* số tấm / cuộn đếm kèm của chuyến (null = chưa nhập lại) */
   const [bill, setBill] = React.useState(""); /* số bill / phiếu của nhà máy (cách ghi nhận "bill") */
   const [np, setNp] = React.useState({ plate: "", owner: "" }); /* xe ngoài danh sách: tally tự nhập biển */
   const [vq, setVq] = React.useState(""); /* tìm biển số ở bước chọn xe */
@@ -108,6 +109,8 @@ const TlPhone = ({ me, offline, onChange }) => {
   const myRecs = recs.filter(r => r.by === me.id);
   const caTotal = recs.filter(r => r.status !== "returned").reduce((t, r) => t + r.qty, 0);
   const unit = job ? ddUnit(job) : "";
+  const cu = job ? ddCntUnit(job) : null; /* đơn vị đếm kèm (tấm, cuộn…) */
+  const cntT = (n) => cu && n != null ? ` · ${ddCntFmt(n)} ${cu}` : "";
   const dec = unit !== "cont"; /* mọi đơn vị nhập được 3 chữ số thập phân */
 
   const openOrder = (ord) => {
@@ -119,7 +122,7 @@ const TlPhone = ({ me, offline, onChange }) => {
     DD_RECORDS.push(r);
     job.actual = Math.round((job.actual + r.qty) * 1000) / 1000;
     if (o.status === "sent") o.status = "running";
-    ddJobLog(job, r.cont ? `${o.id} · Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}${r.plate ? ` · xe ${r.plate}` : ""}${r.offList ? " (ngoài DS)" : ""}` : `${o.id} · ghi nhận ${r.plate || ""}: ${tlFmt(r.qty, unit)} ${unit}${r.meth === "bill" ? ` · theo bill ${r.billNo || ""}` : r.w1 ? " · cân xe" : ""}${r.offList ? " (xe ngoài DS)" : ""}`, me.id);
+    ddJobLog(job, r.cont ? `${o.id} · Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}${r.plate ? ` · xe ${r.plate}` : ""}${r.offList ? " (ngoài DS)" : ""}` : `${o.id} · ghi nhận ${r.plate || ""}: ${tlFmt(r.qty, unit)} ${unit}${cntT(r.cnt)}${r.meth === "bill" ? ` · theo bill ${r.billNo || ""}` : r.w1 ? " · cân xe" : ""}${r.offList ? " (xe ngoài DS)" : ""}`, me.id);
     window.ddJobTouch?.(job, me.id);
     onChange(); return r;
   };
@@ -139,7 +142,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   };
   /* Cách ghi nhận hàng rời: tally chọn từng chuyến, mặc định theo job */
   const tripOpts = () => job && job.kind !== "cont" ? ddMeasureOpts(job.service, job.unit || "tấn") : [];
-  const startTrip = (p, m) => { const meth = m || ddMeasure(job); setPad(""); setBill(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(meth === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual", meth }); };
+  const startTrip = (p, m) => { const meth = m || ddMeasure(job); setPad(""); setCntIn(null); setBill(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(meth === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual", meth }); };
   const TL_METH_SHORT = { scale: "Cân xe", bill: "Bill nhà máy", hook: "Cân treo", count: "Đếm", manual: "Nhập tay" };
   const methChips = (cur) => tripOpts().length > 1 && !st.edit && !st.req ? (
     <div style={{ marginBottom: 8 }}><div className="tl-muted" style={{ fontSize: 12, marginBottom: 4 }}>Cách ghi nhận chuyến này</div>
@@ -226,8 +229,9 @@ const TlPhone = ({ me, offline, onChange }) => {
         <div className="tl-progress">
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>Sản lượng ca</span><b>{pct != null ? `${pct}%` : "không đặt mục tiêu"}</b></div>
           <div className="tl-num">{tlFmt(caTotal, unit)} <small>{pct != null ? `/ ${ddTargetTxt(o, unit)}` : unit}</small></div>
+          {cu && <div style={{ fontSize: 13, fontWeight: 600 }}>{ddCntFmt(ddCntSum(recs.filter(r => r.status !== "returned")))} {cu} trong ca</div>}
           {pct != null && <div className="tl-track"><div style={{ width: pct + "%" }}></div></div>}
-          <div style={{ fontSize: 12, opacity: .85, marginTop: 6 }}>Lũy kế job: {tlFmt(job.actual, unit)} / {ddQty(job.plan, unit)} {unit}{left != null ? ` · còn ${left} cont` : ""}</div>
+          <div style={{ fontSize: 12, opacity: .85, marginTop: 6 }}>Lũy kế job: {tlFmt(job.actual, unit)} / {ddQty(job.plan, unit)} {unit}{cu ? ` · ${ddCntProg(job)}` : ""}{left != null ? ` · còn ${left} cont` : ""}</div>
         </div>
         {o.note && <div className="tl-note"><b>Chỉ dẫn KHTH:</b> {o.note}</div>}
         {ddCranes(o).length > 0 && <div style={{ margin: "0 0 10px" }}>
@@ -265,7 +269,7 @@ const TlPhone = ({ me, offline, onChange }) => {
         </div>}
         {last && (
           <div className="tl-last">
-            <div><div className="tl-muted">Bản ghi gần nhất của tôi · {last.at.slice(-5)}</div><b>{last.cont ? `${last.gate === "in" ? "Gate In" : "Gate Out"} ${tlContFmt(last.cont)}` : `${tlFmt(last.qty)} ${unit}`}</b> · {last.cont ? (last.plate || TL_CH[last.ch] || "") : last.plate}</div>
+            <div><div className="tl-muted">Bản ghi gần nhất của tôi · {last.at.slice(-5)}</div><b>{last.cont ? `${last.gate === "in" ? "Gate In" : "Gate Out"} ${tlContFmt(last.cont)}` : `${tlFmt(last.qty)} ${unit}${cntT(last.cnt)}`}</b> · {last.cont ? (last.plate || TL_CH[last.ch] || "") : last.plate}</div>
             {last.status !== "editReq" && last.status !== "returned" && (last.cont
               ? <button className="tl-link" onClick={() => undoCont(last)}>Huỷ</button>
               : <button className="tl-link" onClick={() => { setPad(String(last.qty).replace(".", ",")); go("pad", { order: o.id, plate: last.plate, edit: last.id }); }}>Sửa</button>)}
@@ -385,20 +389,25 @@ const TlPhone = ({ me, offline, onChange }) => {
   }
   if (st.s === "confirm" && o) {
     const target = st.edit && DD_RECORDS.find(r => r.id === st.edit);
+    const orig = target || (st.req && DD_RECORDS.find(r => r.id === st.req));
+    const cv = cntIn ?? (orig && orig.cnt != null ? String(orig.cnt) : "");
+    const cnt = cu && cv !== "" ? Number(cv) : null;
+    const needCnt = cu && cnt == null;
     const save = () => {
       if (st.edit) {
         job.actual = Math.round((job.actual - target.qty + st.qty) * 1000) / 1000;
         target.hist = [...(target.hist || []), { at: `${ddNow()}`, by: me.id, from: target.qty, to: st.qty, kind: "Tally sửa bản ghi gần nhất" }];
         ddJobLog(job, `${o.id} · sửa bản ghi ${target.plate || ""}: ${tlFmt(target.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}`, me.id);
+        if (cu && cnt !== (target.cnt ?? null)) { ddJobLog(job, `${o.id} · sửa số ${cu} ${target.plate || ""}: ${target.cnt != null ? ddCntFmt(target.cnt) : "—"} → ${ddCntFmt(cnt)}`, me.id); target.cntPrev = target.cnt ?? null; target.cnt = cnt; }
         target.prev = target.qty; target.qty = st.qty; target.edited = true; if (st.abnormal) target.abnormal = true;
-        onChange(); toast("Đã sửa bản ghi gần nhất"); go("order", { order: o.id });
+        setCntIn(null); onChange(); toast("Đã sửa bản ghi gần nhất"); go("order", { order: o.id });
       } else if (st.req) {
         const r = DD_RECORDS.find(x => x.id === st.req);
-        DD_EDIT_REQS.unshift({ id: ddNewId("YC"), record: r.id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, from: r.qty, to: st.qty, reason: st.reason, status: "pending" });
-        r.status = "editReq"; ddJobLog(job, `${o.id} · xin sửa bản ghi ${r.plate || ""}: ${tlFmt(r.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit} · lý do: ${st.reason}`, me.id); onChange(); toast("Đã gửi yêu cầu sửa cho văn phòng"); go("records", { order: o.id });
+        DD_EDIT_REQS.unshift({ id: ddNewId("YC"), record: r.id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, from: r.qty, to: st.qty, ...(cu && cnt !== (orig.cnt ?? null) ? { cntFrom: orig.cnt ?? null, cntTo: cnt } : {}), reason: st.reason, status: "pending" });
+        r.status = "editReq"; ddJobLog(job, `${o.id} · xin sửa bản ghi ${r.plate || ""}: ${tlFmt(r.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}${cu && cnt !== (orig.cnt ?? null) ? ` · số ${cu} ${orig.cnt != null ? ddCntFmt(orig.cnt) : "—"} → ${ddCntFmt(cnt)}` : ""} · lý do: ${st.reason}`, me.id); setCntIn(null); onChange(); toast("Đã gửi yêu cầu sửa cho văn phòng"); go("records", { order: o.id });
       } else {
-        addRecord({ plate: st.plate, qty: st.qty, src: st.src || "manual", meth: st.meth || ddMeasure(job), ...(st.billNo ? { billNo: st.billNo } : {}), ...(offList(st.plate) ? { offList: true } : {}), ...(st.w1 ? { w1: st.w1, w2: st.w2 } : {}), ...(st.abnormal ? { abnormal: true } : {}) });
-        toast(`Đã ghi ${st.plate}: ${tlFmt(st.qty)} ${unit}${offline ? " · chờ đồng bộ" : ""}`); go("veh", { order: o.id });
+        addRecord({ plate: st.plate, qty: st.qty, ...(cu ? { cnt } : {}), src: st.src || "manual", meth: st.meth || ddMeasure(job), ...(st.billNo ? { billNo: st.billNo } : {}), ...(offList(st.plate) ? { offList: true } : {}), ...(st.w1 ? { w1: st.w1, w2: st.w2 } : {}), ...(st.abnormal ? { abnormal: true } : {}) });
+        setCntIn(null); toast(`Đã ghi ${st.plate}: ${tlFmt(st.qty)} ${unit}${cntT(cnt)}${offline ? " · chờ đồng bộ" : ""}`); go("veh", { order: o.id });
       }
     };
     body = (<>
@@ -408,6 +417,11 @@ const TlPhone = ({ me, offline, onChange }) => {
           <span className="tl-plate" style={{ fontSize: 20 }}>{st.plate}</span>
           <div className="tl-big" style={{ fontSize: 40 }}>{tlFmt(st.qty)} <small style={{ fontSize: 18 }}>{unit}</small></div>
           {target && <div className="tl-muted">Trước: {tlFmt(target.qty)} {unit}</div>}
+          {cu && <div style={{ width: "100%", margin: "10px 0 4px" }}>
+            <div className="tl-muted" style={{ marginBottom: 4 }}>Số {cu} của chuyến này <b style={{ color: "#DC2626" }}>*</b></div>
+            <input className="input mono" inputMode="numeric" style={{ height: 54, fontSize: 24, fontWeight: 700, textAlign: "center", width: "100%" }} placeholder={`Nhập số ${cu}`} value={cv} onChange={e => setCntIn(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+            {orig && orig.cnt != null && <div className="tl-muted" style={{ marginTop: 4 }}>Trước: {ddCntFmt(orig.cnt)} {cu}</div>}
+          </div>}
           {st.w1 && <div className="tl-muted">Lần 1 {tlFmt(st.w1)} − lần 2 {tlFmt(st.w2)} tấn</div>}
           {!st.edit && !st.req && <div className="tl-tag" style={{ background: st.src === "auto" ? "#DCFCE7" : undefined }}>{st.src === "auto" ? "Số tự động từ cân" : { scale: "Cân xe qua cầu cân", bill: `Theo bill nhà máy · số bill ${st.billNo || "—"}`, hook: "Cân treo · nhập theo số cân", count: "Đếm", manual: "Nhập tay" }[st.meth || ddMeasure(job)]}</div>}
           {st.abnormal && <div className="tl-tag warn">Bất thường · đã xác nhận lại</div>}
@@ -426,7 +440,7 @@ const TlPhone = ({ me, offline, onChange }) => {
             <div className="tl-chips">{["Nhập nhầm số", "Nhầm phương tiện", "Đo lại", "Ghi trùng"].map(x => <button key={x} className={st.reason === x ? "on" : ""} onClick={() => go("confirm", { ...st, reason: x })}>{x}</button>)}</div>
           </div>
         )}
-        <button className="tl-main" disabled={st.req && !st.reason} onClick={save}>{st.req ? "GỬI YÊU CẦU SỬA" : st.edit ? "LƯU THAY ĐỔI" : "XÁC NHẬN SẢN LƯỢNG"}</button>
+        <button className="tl-main" disabled={(st.req && !st.reason) || needCnt} onClick={save}>{st.req ? "GỬI YÊU CẦU SỬA" : st.edit ? "LƯU THAY ĐỔI" : "XÁC NHẬN SẢN LƯỢNG"}{needCnt ? <small>Nhập số {cu}</small> : null}</button>
       </div>
     </>);
   }
@@ -642,7 +656,7 @@ const TlPhone = ({ me, offline, onChange }) => {
         {[...recs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
           <div key={r.id} className="tl-rec">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-muted"> (sửa từ {tlFmt(r.prev)})</span>}</div>
+              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-muted"> (sửa từ {tlFmt(r.prev)})</span>}</div>
               <div className="tl-muted">{r.at.slice(-5)} · {ddPerson(r.by).name}{r.offline ? " · chưa đồng bộ" : ""}</div>
             </div>
             {r.status === "returned" ? <span className="tl-tag warn" style={{ margin: 0, background: "#FEE2E2", color: "#B91C1C" }}>VP trả lại</span>
