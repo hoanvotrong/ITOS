@@ -293,7 +293,7 @@ function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn, picke
                     style={{ gridColumn: `${bay + 1} / span ${L === 2 ? 2 : 1}`, gridRow: lane + 1, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
                       outline: isPick ? "3px solid #F59E0B" : isSel ? "2px solid #DC2626" : ok ? `1px dashed ${warn.length ? "#B45309" : "#16A34A"}` : "none", outlineOffset: -1,
                       color: "#fff", fontSize: 8.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Geist Mono',monospace" }}>
-                    {c ? <>{isPick ? "✓" : ""}{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-4, -1)}</span>}</> : ""}
+                    {c ? <>{isPick ? "✓" : ""}{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-3)}</span>}</> : ""}
                   </div>);
               })}
             </React.Fragment>
