@@ -26,12 +26,13 @@ const ydPlan = (list, targets) => {
     order.forEach(c => {
       ydReindex();
       const old = c.pos, from = old ? ydLocStr(old, c) : "Chờ xếp bãi";
+      if (c.lock) { out.push({ c, from, err: "Cont đang khoá — mở khoá trước" }); return; }
       const top = old && ydBlocked(c);
       if (top) { out.push({ c, from, err: list.some(x => x.no === top) ? `Bị cont ${tlContFmt(top)} đè — cont đó cũng không chuyển được` : `Bị cont ${tlContFmt(top)} đè (chưa có trong danh sách chuyển)` }); return; }
       c.pos = null; ydReindex(); /* nhấc cont lên: ô cũ trống */
       const slot = ydFindSlot(c, targets, old); /* ưu tiên ô không có cảnh báo quy tắc */
-      if (!slot) { c.pos = old; out.push({ c, from, err: "Block đích hết chỗ phù hợp (theo quy tắc xếp bãi)" }); return; }
-      const pos = { b: slot.b, bay: slot.bay, lane: slot.lane, tier: slot.tier };
+      if (!slot) { c.pos = old; out.push({ c, from, err: "Line đích hết chỗ phù hợp (theo quy tắc xếp bãi)" }); return; }
+      const pos = { b: slot.b, bay: slot.bay, lane: 1, tier: slot.tier };
       c.pos = pos; out.push({ c, from, pos, warn: slot.warn });
     });
   } finally { saved.forEach(([c, p]) => { c.pos = p; }); ydReindex(); }
@@ -50,10 +51,11 @@ const ydLcDo = (lc, no, by) => {
   if (!it || it.to || it.skip) return "Cont này đã xử lý";
   if (lc.status !== "open") return "Lệnh không còn mở";
   if (!c || !c.inPort) return "Cont không còn trong cảng";
+  if (c.lock) return ydLockTxt(c);
   ydReindex();
   const top = c.pos && ydBlocked(c); if (top) return `Bị cont ${tlContFmt(top)} đè — chuyển cont đó trước`;
   let pos = it.plan && !ydCheck(c, it.plan.b, it.plan.bay, it.plan.lane, it.plan.tier) ? it.plan : null;
-  if (!pos) { const p = ydPlan([c], lc.toBlocks)[0]; if (!p || !p.pos) return "Block đích hết chỗ phù hợp"; pos = p.pos; }
+  if (!pos) { const p = ydPlan([c], lc.toBlocks)[0]; if (!p || !p.pos) return "Line đích hết chỗ phù hợp"; pos = p.pos; }
   ydPlace(c, pos, by, `Luân chuyển ${lc.id}${lc.truck ? ` · xe ${lc.truck}` : ""}`);
   if (lc.vas) ydVas(c, by);
   Object.assign(it, { to: c.loc, at: ddNow(), by });
@@ -61,7 +63,7 @@ const ydLcDo = (lc, no, by) => {
   if (lc.items.every(x => x.to || x.skip)) { lc.status = "done"; lc.doneAt = ddNow(); lc.log.unshift({ at: ddNow(), by, text: "Hoàn thành lệnh" }); }
   return null;
 };
-const ydLcTarget = (lc) => lc.toBlocks.length <= 4 ? lc.toBlocks.join(", ") : `${YD_YARDS[lc.toZone] ? YD_YARDS[lc.toZone].zone : lc.toZone} (${lc.toBlocks.length} block)`;
+const ydLcTarget = (lc) => lc.toBlocks.length <= 4 ? lc.toBlocks.join(", ") : `${YD_YARDS[lc.toZone] ? YD_YARDS[lc.toZone].zone : lc.toZone} (${lc.toBlocks.length} line)`;
 
 /* ---------- Xuất Excel ---------- */
 const ydSheet = (X, title, sub, head, rows, widths) => {
@@ -71,12 +73,12 @@ const ydSheet = (X, title, sub, head, rows, widths) => {
 };
 /* Danh sách cont xuất ra: 14 cột đầu đúng mẫu nhập khi tạo job (DD_CONT_TPL) → dán / nhập lại được ngay khi tạo job;
    phía sau thêm cột của bãi (hệ thống đọc theo tên cột, cột thêm tự bỏ qua) */
-const YD_LIST_HEAD = [...DD_CONT_TPL, "Trạng thái", "Vị trí bãi", "Block", "Hàng (bay)", "Cột", "Tầng", "Job", "Khách hàng", "Vào bãi", "Số ngày lưu", "Qua", "Lệnh luân chuyển"];
+const YD_LIST_HEAD = [...DD_CONT_TPL, "Trạng thái", "Vị trí bãi", "Line", "Row", "Tier", "Job", "Khách hàng", "Vào bãi", "Số ngày lưu", "Qua", "Lệnh luân chuyển"];
 const YD_LIST_W = [5, 15, 8, 8, 9, 9, 11, 11, 13, 16, 15, 12, 10, 14, 12, 13, 7, 9, 5, 5, 15, 22, 17, 10, 22, 18];
 const ydListRow = (c, i) => {
   const jc = ydJobCont(c), p = c.pos, lc = ydOpenLc(c.no);
   return [i + 1, c.no, c.type || jc.iso || "", Number(ydSize(c)), c.fe === "E" ? "MTY" : "FCL", c.wt ?? jc.wt ?? "", jc.dest || c.dest || "", c.line || jc.line || "", c.seal || jc.seal || "", jc.cond || "", jc.booking || "", "", c.truck || jc.truck || "", "",
-    p ? "Trong bãi" : "Chờ xếp bãi", c.loc || "", p ? p.b : "", p ? ydPad(ydBayNo(p.bay, ydLen(c))) : "", p ? p.lane : "", p ? p.tier : "", c.job || "", c.customer ? ddCus(c.customer).name : "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
+    p ? "Trong bãi" : "Chờ xếp bãi", c.loc || "", p ? p.b : "", p ? ydPad(ydBayNo(p.bay, ydLen(c))) : "", p ? p.tier : "", c.job || "", c.customer ? ddCus(c.customer).name : "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
 };
 /* Sheet danh sách theo mẫu: dòng 1 là tiêu đề cột y như file mẫu tạo job */
 const ydTplSheet = (X, rows) => { const ws = X.utils.aoa_to_sheet([YD_LIST_HEAD, ...rows.map(ydListRow)]); ws["!cols"] = YD_LIST_W.map(w => ({ wch: w })); return ws; };
@@ -86,30 +88,29 @@ const ydExportList = (rows, filterTxt, fname) => ddLoadXlsx().then(X => {
   X.writeFile(wb, `${fname || "Cont_trong_bai"}_${ydStamp()}.xlsx`);
 });
 
-/* Xuất SƠ ĐỒ BÃI ra Excel: mỗi block 1 sheet, vẽ lưới hàng × cột cho từng tầng (tầng cao ở trên, như nhìn mặt cắt),
-   ô ghi số cont + loại (cont 40'/45' gộp 2 ô). Kèm sheet tổng hợp block và danh sách cont của phạm vi xuất.
+/* Xuất SƠ ĐỒ BÃI ra Excel: mỗi line 1 sheet, vẽ mặt cắt row × tier (tier cao ở trên),
+   ô ghi số cont + loại (cont 40'/45' gộp 2 ô). Kèm sheet tổng hợp line và danh sách cont của phạm vi xuất.
    scope: { blocks: [...], name, hlFn?, filterTxt? } — hlFn: chỉ đánh dấu cont khớp bộ lọc đang làm nổi bật */
 const ydExportMap = ({ blocks, name, hlFn, filterTxt }) => ddLoadXlsx().then(X => {
   ydReindex();
   const wb = X.utils.book_new();
   const inYard = ydInYard().filter(c => blocks.includes(c.pos.b));
   const used = blocks.filter(b => inYard.some(c => c.pos.b === b));
-  const sheetBlocks = blocks.length === 1 ? blocks : used; /* 1 block: xuất cả khi trống */
+  const sheetBlocks = blocks.length === 1 ? blocks : used; /* 1 line: xuất cả khi trống */
   const sub = `Xuất lúc ${ddNow()} · ${inYard.length} cont · ${inYard.reduce((s, c) => s + ydTeu(c), 0)} TEU${filterTxt ? ` · đánh dấu (*) cont khớp lọc: ${filterTxt}` : ""}`;
   /* Sheet tổng hợp */
   const sum = blocks.map(b => { const cs = inYard.filter(c => c.pos.b === b), teu = cs.reduce((s, c) => s + ydTeu(c), 0); return [b, YD_BLK[b].yard, ydKind(b), YD_BLK[b].rows, YD_BLK[b].cap, teu, YD_BLK[b].cap ? `${Math.round(teu / YD_BLK[b].cap * 100)}%` : "", cs.length, cs.filter(c => c.fe !== "E").length, cs.filter(c => c.fe === "E").length, cs.length ? Math.max(...cs.map(c => c.pos.tier)) : 0]; });
-  X.utils.book_append_sheet(wb, ydSheet(X, `SƠ ĐỒ BÃI · ${name.toUpperCase()}`, sub, ["Block", "Khu", "Loại block", "Số hàng", "Sức chứa TEU", "TEU", "% lấp đầy", "Số cont", "Hàng", "Rỗng", "Tầng cao nhất"], sum, [8, 6, 20, 8, 12, 8, 10, 8, 7, 7, 12]), "Tổng hợp");
-  /* Mỗi block 1 sheet */
+  X.utils.book_append_sheet(wb, ydSheet(X, `SƠ ĐỒ BÃI · ${name.toUpperCase()}`, sub, ["Line", "Khu", "Loại line", "Số row", "Sức chứa TEU", "TEU", "% lấp đầy", "Số cont", "Hàng", "Rỗng", "Tier cao nhất"], sum, [8, 6, 20, 8, 12, 8, 10, 8, 7, 7, 12]), "Tổng hợp");
+  /* Mỗi line 1 sheet */
   sheetBlocks.forEach(b => {
     const blk = YD_BLK[b], cs = inYard.filter(c => c.pos.b === b), teu = cs.reduce((s, c) => s + ydTeu(c), 0);
-    const top = Math.max(1, ...cs.map(c => c.pos.tier));
-    const aoa = [[`BLOCK ${b} · ${YD_YARDS[blk.yard].zone} · ${ydKind(b)}`], [`${cs.length} cont · ${teu}/${blk.cap} TEU (${Math.round(teu / blk.cap * 100)}%) · ${blk.rows} hàng × ${YD_LANES} cột · xuất lúc ${ddNow()}${filterTxt ? ` · (*) = khớp lọc: ${filterTxt}` : ""}`], []];
+    const aoa = [[`LINE ${b} · ${YD_YARDS[blk.yard].zone} · ${ydKind(b)}`], [`${cs.length} cont · ${teu}/${blk.cap} TEU (${Math.round(teu / blk.cap * 100)}%) · ${blk.rows} row × ${YD_TIERS} tier · xuất lúc ${ddNow()}${filterTxt ? ` · (*) = khớp lọc: ${filterTxt}` : ""}`], []];
     const merges = [];
-    for (let tier = top; tier >= 1; tier--) {
-      aoa.push([`TẦNG ${tier}`]);
-      aoa.push(["Cột \\ Hàng", ...Array.from({ length: blk.rows }, (_, i) => ydPad(ydBayNo(i + 1)))]);
-      for (let lane = 1; lane <= YD_LANES; lane++) {
-        const r = aoa.length, row = [`C${lane}`];
+    aoa.push(["Tier \\ Row", ...Array.from({ length: blk.rows }, (_, i) => ydPad(i + 1))]);
+    {
+      const lane = 1;
+      for (let tier = YD_TIERS; tier >= 1; tier--) {
+        const r = aoa.length, row = [`T${tier}`];
         for (let bay = 1; bay <= blk.rows; bay++) {
           const no = ydAt(b, bay, lane, tier), c = no && DD_CONT_REG[no];
           if (!c) { row.push(""); continue; }
@@ -121,14 +122,14 @@ const ydExportMap = ({ blocks, name, hlFn, filterTxt }) => ddLoadXlsx().then(X =
       }
       aoa.push([]);
     }
-    aoa.push(["Ghi chú: mỗi ô = 1 vị trí 20'; cont 40'/45' gộp 2 ô; E = rỗng; vị trí đọc Block-Hàng-Cột-Tầng (VD " + b + "-01-1-1)."]);
+    aoa.push(["Ghi chú: mỗi ô = 1 vị trí 20'; cont 40'/45' gộp 2 ô; E = rỗng; vị trí đọc Line-Row-Tier (VD " + b + "-01-1)."]);
     const ws = X.utils.aoa_to_sheet(aoa);
     ws["!merges"] = merges;
     ws["!cols"] = [{ wch: 11 }, ...Array.from({ length: blk.rows }, () => ({ wch: 17 }))];
     X.utils.book_append_sheet(wb, ws, b);
   });
   /* Danh sách cont của phạm vi */
-  const list = [...inYard].sort((a, b) => a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.lane - b.pos.lane || a.pos.tier - b.pos.tier);
+  const list = [...inYard].sort((a, b) => a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.tier - b.pos.tier);
   X.utils.book_append_sheet(wb, ydTplSheet(X, list), "Danh sach cont");
   X.writeFile(wb, `So_do_bai_${name.replace(/[^\wÀ-ỹ]+/g, "_")}_${ydStamp()}.xlsx`);
   return { sheets: wb.SheetNames.length, conts: inYard.length };
@@ -232,7 +233,7 @@ const DdYardMoveModal = ({ conts, onClose, onDone }) => {
           <div className="field"><label>Khu đích</label>
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{Object.entries(YD_YARDS).map(([k, y]) => <button key={k} className={`btn btn-sm ${zone === k ? "primary" : ""}`} onClick={() => { setZone(k); setBlocks([]); }}>{y.zone} · {y.name}</button>)}</div>
           </div>
-          <div className="field"><label>Block đích <span className="opt">— không chọn: hệ thống xếp lần lượt vào các block của khu</span></label>
+          <div className="field"><label>Line đích <span className="opt">— không chọn: hệ thống xếp lần lượt vào các line của khu</span></label>
             <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>{zoneBlocks.map(b => { const pct = ydBlockTeu(b) / YD_BLK[b].cap; return <button key={b} className={`btn btn-sm ${blocks.includes(b) ? "primary" : ""}`} style={{ minWidth: 56 }} title={`${Math.round(pct * 100)}% · ${ydKind(b)}`} onClick={() => toggle(b)}>{b} <span className="muted" style={{ fontSize: 10.5, marginLeft: 3, color: blocks.includes(b) ? "#fff" : undefined }}>{Math.round(pct * 100)}%</span></button>; })}</div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: mode === "order" ? "1fr 2fr" : "2fr", gap: 12 }}>
@@ -249,7 +250,7 @@ const DdYardMoveModal = ({ conts, onClose, onDone }) => {
               <td className="mono" style={{ fontSize: 12 }}>{p.from}</td>
               <td style={{ fontSize: 12 }}>{p.pos ? <><b className="mono">{ydLocStr(p.pos, p.c)}</b>{p.warn && p.warn.length > 0 && <div style={{ color: "var(--st-warning)", fontSize: 11 }}>⚠ {p.warn.join("; ")}</div>}</> : <span style={{ color: "var(--st-danger)" }}>{p.err}</span>}</td></tr>)}</tbody>
           </table></div>
-          <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>Thứ tự # = thứ tự chuyển (cont tầng trên đi trước). {mode === "order" ? "Vị trí dự kiến được giữ khi xác nhận nếu ô còn trống; nếu đã bị chiếm, hệ thống tự chọn ô trống khác trong block đích." : ""}</div>
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>Thứ tự # = thứ tự chuyển (cont tier trên đi trước). {mode === "order" ? "Vị trí dự kiến được giữ khi xác nhận nếu ô còn trống; nếu đã bị chiếm, hệ thống tự chọn ô trống khác trong line đích." : ""}</div>
         </div>
         <div className="modal-foot">
           {bad.length > 0 && <span style={{ fontSize: 12, color: "var(--st-danger)", marginRight: "auto" }}>{bad.length} cont không chuyển được — sẽ bỏ qua</span>}
@@ -279,7 +280,7 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
     if (qk) { const jc = ydJobCont(c); if (![c.no, jc.booking, c.seal || jc.seal].some(x => x && String(x).toUpperCase().replace(/[\s.-]/g, "").includes(qk))) return false; }
     return true;
   }).sort((a, b) => f.sort === "dwell" ? ddDwell(b.gateInAt) - ddDwell(a.gateInAt) : f.sort === "in" ? ydKey(b.gateInAt).localeCompare(ydKey(a.gateInAt)) : f.sort === "no" ? a.no.localeCompare(b.no)
-    : (!!b.pos - !!a.pos) || (a.pos && b.pos ? a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.lane - b.pos.lane || a.pos.tier - b.pos.tier : 0));
+    : (!!b.pos - !!a.pos) || (a.pos && b.pos ? a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.tier - b.pos.tier : 0));
   const lines = [...new Set(all.map(c => c.line).filter(Boolean))].sort();
   const cusIds = [...new Set(all.map(c => c.customer).filter(Boolean))];
   const dests = [...new Set(all.map(ydDest).filter(Boolean))].sort();
@@ -289,7 +290,7 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
   const toggle = (no) => setSelSet(s => { const n = new Set(s); n.has(no) ? n.delete(no) : n.add(no); return n; });
   const canSel = (c) => ydCanMove() && !ydOpenLc(c.no);
   const allSel = rows.length > 0 && rows.filter(canSel).every(c => selSet.has(c.no));
-  const filterTxt = [f.st !== "all" && { yard: "trong bãi", pending: "chờ xếp bãi", lc: "đang có lệnh luân chuyển" }[f.st], f.zone && `khu ${f.zone}`, f.block && `block ${f.block}`, f.line && `hãng ${f.line}`, f.dest && `đi ${f.dest}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.job && f.job, f.fe && ydFeTxt(f.fe), f.size && `${f.size}'`, f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.q && `tìm "${f.q}"`].filter(Boolean).join(" · ");
+  const filterTxt = [f.st !== "all" && { yard: "trong bãi", pending: "chờ xếp bãi", lc: "đang có lệnh luân chuyển" }[f.st], f.zone && `khu ${f.zone}`, f.block && `line ${f.block}`, f.line && `hãng ${f.line}`, f.dest && `đi ${f.dest}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.job && f.job, f.fe && ydFeTxt(f.fe), f.size && `${f.size}'`, f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.q && `tìm "${f.q}"`].filter(Boolean).join(" · ");
   const teu = rows.reduce((s, c) => s + ydTeu(c), 0);
   const S = { height: 30, fontSize: 12 };
   return (
@@ -298,7 +299,7 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
         <div className="search" style={{ margin: 0, width: 210 }}><Icon name="search" size={13} className="muted"/><input value={f.q} onChange={set("q")} placeholder="Số cont / booking / seal" /></div>
         <select className="select" style={{ ...S, width: 130 }} value={f.st} onChange={set("st")}><option value="all">Tất cả ở cảng</option><option value="yard">Trong bãi</option><option value="pending">Chờ xếp bãi</option><option value="lc">Có lệnh luân chuyển</option></select>
         <select className="select" style={{ ...S, width: 92 }} value={f.zone} onChange={set("zone")}><option value="">Khu</option>{Object.entries(YD_YARDS).map(([k, y]) => <option key={k} value={k}>{y.zone}</option>)}</select>
-        <select className="select" style={{ ...S, width: 92 }} value={f.block} onChange={set("block")}><option value="">Block</option>{blocksOfZone.map(b => <option key={b}>{b}</option>)}</select>
+        <select className="select" style={{ ...S, width: 92 }} value={f.block} onChange={set("block")}><option value="">Line</option>{blocksOfZone.map(b => <option key={b}>{b}</option>)}</select>
         <select className="select" style={{ ...S, width: 110 }} value={f.line} onChange={set("line")}><option value="">Hãng tàu</option>{lines.map(l => <option key={l}>{l}</option>)}</select>
         <select className="select" style={{ ...S, width: 120 }} value={f.dest} onChange={set("dest")}><option value="">Cảng đích</option>{dests.map(d => <option key={d}>{d}</option>)}</select>
         <select className="select" style={{ ...S, width: 140 }} value={f.customer} onChange={set("customer")}><option value="">Khách hàng</option>{cusIds.map(id => <option key={id} value={id}>{ddCusShort(id)}</option>)}</select>
@@ -430,8 +431,8 @@ const DdYardReport = ({ onHistory, flash }) => {
   const gRow = (g) => [g.n, g.teu, g.s20, g.s40, g.s45, g.F, g.E, g.rf];
   const exportAll = () => ddLoadXlsx().then(X => {
     const wb = X.utils.book_new(), sub = `Thời điểm ${ddNow()} · ${tot.n} cont trong bãi · ${tot.teu}/${tot.cap} TEU (${pct(tot.teu, tot.cap)}) · ${pending.length} cont chờ xếp bãi`;
-    X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO KHU", sub, ["Khu", "Số block", "Sức chứa TEU", "% lấp đầy", ...G_HEAD], [...byZone.map(z => [z.label, z.nb, z.cap, pct(z.teu, z.cap), ...gRow(z)]), ["Tổng", YD_BLOCKS.length, tot.cap, pct(tot.teu, tot.cap), ...gRow(ydGroup(inYard, () => 1)[0] || { n: 0, teu: 0, s20: 0, s40: 0, s45: 0, F: 0, E: 0, rf: 0 })]], [22, 9, 12, 10, 9, 8, 6, 6, 6, 7, 7, 7]), "Theo khu");
-    X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO BLOCK", sub, ["Block", "Khu", "Loại block", "Sức chứa TEU", "% lấp đầy", ...G_HEAD], byBlock.map(b => [b.k, b.zone, b.kind, b.cap, pct(b.teu, b.cap), ...gRow(b)]), [8, 6, 20, 12, 10, 9, 8, 6, 6, 6, 7, 7, 7]), "Theo block");
+    X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO KHU", sub, ["Khu", "Số line", "Sức chứa TEU", "% lấp đầy", ...G_HEAD], [...byZone.map(z => [z.label, z.nb, z.cap, pct(z.teu, z.cap), ...gRow(z)]), ["Tổng", YD_BLOCKS.length, tot.cap, pct(tot.teu, tot.cap), ...gRow(ydGroup(inYard, () => 1)[0] || { n: 0, teu: 0, s20: 0, s40: 0, s45: 0, F: 0, E: 0, rf: 0 })]], [22, 9, 12, 10, 9, 8, 6, 6, 6, 7, 7, 7]), "Theo khu");
+    X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO LINE", sub, ["Line", "Khu", "Loại line", "Sức chứa TEU", "% lấp đầy", ...G_HEAD], byBlock.map(b => [b.k, b.zone, b.kind, b.cap, pct(b.teu, b.cap), ...gRow(b)]), [8, 6, 20, 12, 10, 9, 8, 6, 6, 6, 7, 7, 7]), "Theo line");
     X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO HÃNG TÀU", sub, ["Hãng tàu", ...G_HEAD, "Lưu TB (ngày)"], byLine.map(g => [g.k, ...gRow(g), +(g.dwell / g.n).toFixed(1)]), [16, 9, 8, 6, 6, 6, 7, 7, 7, 12]), "Theo hãng tàu");
     X.utils.book_append_sheet(wb, ydSheet(X, "TỒN BÃI THEO KHÁCH HÀNG", sub, ["Khách hàng", ...G_HEAD, "Lưu TB (ngày)"], byCus.map(g => [g.k, ...gRow(g), +(g.dwell / g.n).toFixed(1)]), [28, 9, 8, 6, 6, 6, 7, 7, 7, 12]), "Theo khách hàng");
     X.utils.book_append_sheet(wb, ydSheet(X, `CONT LƯU BÃI ≥ ${longN} NGÀY`, sub, YD_LIST_HEAD, longList.map(ydListRow), YD_LIST_W), "Lưu bãi lâu");
@@ -461,7 +462,7 @@ const DdYardReport = ({ onHistory, flash }) => {
         <Card title="Theo hãng tàu"><Tbl first="Hãng" head={["Cont", "TEU", "20'", "40'", "45'", "Hàng", "Rỗng", "Lưu TB"]} rows={byLine.map(g => [g.k, g.n, g.teu, g.s20, g.s40, g.s45, g.F, g.E, `${(g.dwell / g.n).toFixed(1)} ng`])} /></Card>
         <Card title="Theo khách hàng"><Tbl first="Khách hàng" head={["Cont", "TEU", "Hàng", "Rỗng", "Lưu TB"]} rows={byCus.map(g => [g.k, g.n, g.teu, g.F, g.E, `${(g.dwell / g.n).toFixed(1)} ng`])} /></Card>
       </div>
-      <Card title="Block đầy nhất"><Tbl first="Block" head={["Khu", "Sức chứa", "TEU", "%", "Cont", "Hàng", "Rỗng"]} rows={byBlock.filter(b => b.n).sort((a, b) => b.teu / b.cap - a.teu / a.cap).slice(0, 12).map(b => [b.k, b.zone, b.cap, b.teu, pct(b.teu, b.cap), b.n, b.F, b.E])} /></Card>
+      <Card title="Line đầy nhất"><Tbl first="Line" head={["Khu", "Sức chứa", "TEU", "%", "Cont", "Hàng", "Rỗng"]} rows={byBlock.filter(b => b.n).sort((a, b) => b.teu / b.cap - a.teu / a.cap).slice(0, 12).map(b => [b.k, b.zone, b.cap, b.teu, pct(b.teu, b.cap), b.n, b.F, b.E])} /></Card>
       <Card title={`Cont lưu bãi ≥ ${longN} ngày (${longList.length})`} extra={<select className="select" style={{ height: 28, fontSize: 12, width: 110 }} value={longN} onChange={e => setLongN(Number(e.target.value))}>{[5, 10, 20, 30, 60].map(n => <option key={n} value={n}>≥ {n} ngày</option>)}</select>}>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Số cont</th><th>Loại</th><th>Hãng</th><th>Khách hàng · Job</th><th>Vị trí</th><th>Vào bãi</th><th style={{ textAlign: "right" }}>Ngày lưu</th></tr></thead>
           <tbody>{longList.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: "center", padding: 18 }}>Không có cont lưu bãi từ {longN} ngày</td></tr>}
@@ -475,7 +476,7 @@ const DdYardReport = ({ onHistory, flash }) => {
 
 
 /* =================== TAB QUY TẮC XẾP BÃI ===================
-   KHTH / TP chọn chế độ từng quy tắc (Chặn / Cảnh báo / Tắt) + ngưỡng đầy block.
+   KHTH / TP chọn chế độ từng quy tắc (Chặn / Cảnh báo / Tắt) + ngưỡng đầy line.
    Cont đang nằm sai quy tắc KHÔNG bị chuyển tự động — chỉ liệt kê để xử lý dần. */
 const YD_MODE_BADGE = { block: "danger", warn: "warning", off: "neutral" };
 const DdYardRules = ({ flash, refresh, onLocate }) => {
@@ -490,7 +491,7 @@ const DdYardRules = ({ flash, refresh, onLocate }) => {
     ydReindex(); force(n => n + 1); refresh && refresh(); flash(`Đã lưu: ${text}`);
   };
   const setMode = (r, m) => { if (m !== ydMode(r.id)) save({ [r.id]: m }, null, `${r.code} ${r.name} → ${YD_RULE_MODES[m]}`); };
-  const savePct = () => { const n = Math.round(Number(pct)); if (!(n >= 50 && n <= 100)) return flash("Ngưỡng đầy block phải từ 50 đến 100%"); if (n !== ydFillPct()) save({}, n, `Ngưỡng đầy block → ${n}%`); };
+  const savePct = () => { const n = Math.round(Number(pct)); if (!(n >= 50 && n <= 100)) return flash("Ngưỡng đầy line phải từ 50 đến 100%"); if (n !== ydFillPct()) save({}, n, `Ngưỡng đầy line → ${n}%`); };
   const reset = () => { if (window.confirm("Đưa tất cả quy tắc về mặc định?")) save(Object.fromEntries(YD_RULES.map(r => [r.id, r.def])), 85, "Đưa về mặc định"); };
   const audit = ydAudit();
   const cnt = (id) => audit.filter(a => a.v.some(x => x.id === id)).length;
