@@ -78,7 +78,7 @@ const YD_LIST_W = [5, 15, 8, 8, 9, 9, 11, 11, 13, 16, 15, 12, 10, 14, 12, 13, 7,
 const ydListRow = (c, i) => {
   const jc = ydJobCont(c), p = c.pos, lc = ydOpenLc(c.no);
   return [i + 1, c.no, c.type || jc.iso || "", Number(ydSize(c)), c.fe === "E" ? "MTY" : "FCL", c.wt ?? jc.wt ?? "", jc.dest || c.dest || "", c.line || jc.line || "", c.seal || jc.seal || "", jc.cond || "", jc.booking || "", "", c.truck || jc.truck || "", "",
-    p ? "Trong bãi" : "Chờ xếp bãi", c.loc || "", p ? p.b : "", p ? ydPad(ydBayNo(p.bay, ydLen(c))) : "", p ? p.tier : "", c.job || "", c.customer ? ddCus(c.customer).name : "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
+    p ? "Trong bãi" : "Chờ xếp bãi", c.loc || "", p ? p.b : "", p ? ydPad(p.bay) : "", p ? p.tier : "", c.job || "", c.customer ? ddCus(c.customer).name : "", c.gateInAt || "", ddDwell(c.gateInAt), c.via || "", lc ? lc.id : ""];
 };
 /* Sheet danh sách theo mẫu: dòng 1 là tiêu đề cột y như file mẫu tạo job */
 const ydTplSheet = (X, rows) => { const ws = X.utils.aoa_to_sheet([YD_LIST_HEAD, ...rows.map(ydListRow)]); ws["!cols"] = YD_LIST_W.map(w => ({ wch: w })); return ws; };

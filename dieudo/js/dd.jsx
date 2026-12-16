@@ -31,13 +31,83 @@ const ddMeasureOpts = (svc, unit) => unit === "tấn" ? (svc === "bp" ? ["hook",
 const ddMeasure = (j) => j.measure || ddMeasureOpts(j.service, j.unit || "tấn")[0];
 /* Số đếm kèm (tấm, cuộn…): job hàng rời tính theo tấn, tally nhập thêm số tấm / cuộn mỗi chuyến (chốt 09/12).
    Sản lượng, % tiến độ, bàn giao vẫn theo tấn; số đếm kèm để đối chiếu với chủ hàng. */
-const DD_CNT_UNITS = ["tấm", "cuộn", "kiện", "bó", "bao", "chiếc", "phuy"];
+const DD_CNT_UNITS = ["cuộn", "cây rời", "tấm", "kiện", "bó", "bao", "chiếc", "phuy", "thanh", "cây"];
 const ddCntUnit = (j) => j && j.kind !== "cont" && (j.unit || "tấn") === "tấn" && j.cntUnit || null;
 const ddCntFmt = (n) => Number(n || 0).toLocaleString("vi-VN");
 const ddCntSum = (recs) => recs.reduce((t, r) => t + (Number(r.cnt) || 0), 0);
 const ddJobCnt = (j) => ddCntSum((typeof DD_RECORDS !== "undefined" ? DD_RECORDS : []).filter(r => r.job === j.id && !r.cont && !["void", "returned"].includes(r.status)));
 /* "320 tấm" hoặc "320/1.000 tấm" (có kế hoạch) */
-const ddCntProg = (j) => ddCntUnit(j) ? `${ddCntFmt(ddJobCnt(j))}${j.cntPlan ? `/${ddCntFmt(j.cntPlan)}` : ""} ${ddCntUnit(j)}` : "";
+const ddCntProg = (j) => typeof ddLinesOn === "function" && ddLinesOn(j) ? (ddUnitsTxt(ddLiveRecs(j).flatMap(r => ddRecLines(r, j))) || "chưa có số đếm") : "";
+/* ---------- Loại hàng (chốt 17/12) ----------
+   Job hàng rời tính tấn khai loại hàng j.items = [{ name, unit, plan?, planQty?, byTally? }] (VD Tôn: Tôn trắng · cuộn, Tôn đen · cây rời).
+   Tally ghi mỗi chuyến nhiều dòng r.lines = [{ item, cnt, unit, qty }] — qty null khi cân xe chỉ ra tổng chuyến (cách A: khối lượng dòng không bắt buộc).
+   Job theo tấn luôn ghi số đếm, kể cả khi lập job chưa khai loại hàng (loại mặc định = tên hàng); tắt bằng j.cntMode = "off" (hàng xá: clinker, than…).
+   Job tạo trước khi có tính năng: chỉ bật khi đã có đếm kèm (cntUnit) hoặc loại hàng. */
+const ddLinesOn = (j) => !!j && j.kind !== "cont" && (j.unit || "tấn") === "tấn" && j.cntMode !== "off" && (j.cntMode === "on" || !!j.cntUnit || !!(j.items && j.items.length));
+const ddItems = (j) => (j.items && j.items.length) ? j.items : [{ name: j.cargo || "Hàng", unit: j.cntUnit || "" }];
+const ddRecLines = (r, j) => r.lines || (r.cnt != null && j && j.cntUnit ? [{ item: j.cargo || "Hàng", cnt: r.cnt, unit: j.cntUnit, qty: r.qty }] : []);
+/* "5 cuộn · 2 cây rời" (cộng theo đơn vị) */
+const ddUnitsTxt = (ls) => { const m = new Map(); ls.forEach(l => m.set(l.unit, (m.get(l.unit) || 0) + (Number(l.cnt) || 0))); return [...m].map(([u, n]) => `${ddCntFmt(n)} ${u}`).join(" · "); };
+/* "Tôn trắng 5 cuộn (12,5 t) · Tôn đen 2 cây rời" */
+const ddLinesTxt = (ls, withQty) => ls.map(l => `${l.item} ${ddCntFmt(l.cnt)} ${l.unit}${withQty && l.qty != null ? ` (${ddQty(l.qty, "tấn")} t)` : ""}`).join(" · ");
+const ddLiveRecs = (j) => (typeof DD_RECORDS !== "undefined" ? DD_RECORDS : []).filter(r => r.job === j.id && !r.cont && !["void", "returned"].includes(r.status));
+/* Tổng hợp theo loại hàng + đơn vị: [{ item, unit, cnt, qty, noQty, plan, planQty, byTally }] */
+const ddItemSum = (j) => {
+  const m = new Map(), key = (i, u) => `${i}|${u}`;
+  ddItems(j).forEach(it => m.set(key(it.name, it.unit || ""), { item: it.name, unit: it.unit || "", cnt: 0, qty: 0, noQty: 0, plan: it.plan || null, planQty: it.planQty || null, byTally: !!it.byTally }));
+  ddLiveRecs(j).forEach(r => ddRecLines(r, j).forEach(l => {
+    const k = key(l.item, l.unit); if (!m.has(k)) m.set(k, { item: l.item, unit: l.unit, cnt: 0, qty: 0, noQty: 0, plan: null, planQty: null });
+    const x = m.get(k); x.cnt += Number(l.cnt) || 0; if (l.qty != null) x.qty += Number(l.qty) || 0; else x.noQty++;
+  }));
+  return [...m.values()].filter(x => x.cnt || x.plan || x.planQty || ddItems(j).some(it => it.name === x.item));
+};
+/* Thêm loại hàng vào job (tally tự thêm khi lập job thiếu) */
+const ddAddItem = (j, name, unit, by) => {
+  if (!j.items || !j.items.length) j.items = ddItems(j).map(x => ({ ...x }));
+  if (j.items.some(x => x.name.toLowerCase() === name.toLowerCase() && (x.unit || "") === (unit || ""))) return;
+  j.items.push({ name, unit: unit || "", byTally: true, by, at: ddNow() });
+  ddJobLog(j, `Tally thêm loại hàng "${name}"${unit ? ` (${unit})` : ""}`, by);
+};
+
+/* Bảng loại hàng khi lập / sửa job */
+const DdItemsEditor = ({ items, onChange, cntMode, onMode }) => {
+  const up = (i, k, v) => onChange(items.map((x, n) => n === i ? { ...x, [k]: v } : x));
+  return (
+    <div style={{ gridColumn: "1 / -1" }}>
+      <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 6 }}>
+        <b style={{ fontSize: 13 }}>Loại hàng · số đếm</b>
+        <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12.5, marginLeft: "auto" }}><input type="checkbox" checked={cntMode === "off"} onChange={e => onMode(e.target.checked ? "off" : "on")} />Hàng xá, không đếm (clinker, than, quặng…)</label>
+      </div>
+      {cntMode === "off" ? <div className="muted" style={{ fontSize: 12 }}>Tally chỉ ghi khối lượng (tấn) mỗi chuyến.</div> : (<>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Mỗi chuyến tally ghi từng dòng: loại hàng + số lượng + đơn vị (VD 5 cuộn) + khối lượng. Không khai thì tally dùng tên hàng làm loại và vẫn nhập số đếm; tally thêm được loại mới.</div>
+        <datalist id="dd-cnt-units">{DD_CNT_UNITS.map(u => <option key={u} value={u} />)}</datalist>
+        <table className="tbl" style={{ fontSize: 12.5 }}><thead><tr><th>Loại hàng</th><th style={{ width: 120 }}>Đơn vị đếm</th><th style={{ width: 110 }}>SL kế hoạch</th><th style={{ width: 120 }}>Tấn kế hoạch</th><th style={{ width: 40 }}></th></tr></thead>
+          <tbody>
+            {items.map((it, i) => <tr key={i}>
+              <td><input className="input" style={{ height: 30 }} value={it.name} placeholder="VD: Tôn trắng" onChange={e => up(i, "name", e.target.value)} />{it.byTally && <span className="badge accent" style={{ fontSize: 10.5 }}>Tally thêm</span>}</td>
+              <td><input className="input" style={{ height: 30 }} list="dd-cnt-units" value={it.unit || ""} placeholder="cuộn, cây rời…" onChange={e => up(i, "unit", e.target.value)} /></td>
+              <td><input className="input mono" style={{ height: 30 }} inputMode="numeric" value={it.plan || ""} placeholder="—" onChange={e => up(i, "plan", Number(e.target.value.replace(/\D/g, "")) || null)} /></td>
+              <td><DdQtyInput className="input mono" style={{ height: 30 }} value={it.planQty || 0} onChange={v => up(i, "planQty", v || null)} /></td>
+              <td><button className="btn btn-sm ghost" title="Bỏ dòng" onClick={() => onChange(items.filter((_, n) => n !== i))}>✕</button></td>
+            </tr>)}
+          </tbody></table>
+        <button className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => onChange([...items, { name: "", unit: "" }])}>+ Thêm loại hàng</button>
+      </>)}
+    </div>);
+};
+const ddItemsClean = (items) => items.map(x => ({ ...x, name: String(x.name || "").trim(), unit: String(x.unit || "").trim() })).filter(x => x.name);
+
+/* Tổng hợp theo loại hàng ở chi tiết job */
+const DdItemSum = ({ j }) => {
+  const rows = ddItemSum(j); if (!rows.length) return null;
+  return (
+    <table className="tbl" style={{ fontSize: 12.5 }}><thead><tr><th>Loại hàng</th><th style={{ textAlign: "right" }}>Số lượng</th><th style={{ textAlign: "right" }}>Khối lượng (tấn)</th></tr></thead>
+      <tbody>{rows.map(x => <tr key={x.item + x.unit}>
+        <td>{x.item}{x.byTally && <span className="badge accent" style={{ marginLeft: 6, fontSize: 10.5 }}>Tally thêm</span>}</td>
+        <td className="mono" style={{ textAlign: "right" }}>{ddCntFmt(x.cnt)}{x.plan ? `/${ddCntFmt(x.plan)}` : ""} {x.unit}</td>
+        <td className="mono" style={{ textAlign: "right" }}>{ddQty(x.qty, "tấn")}{x.planQty ? `/${ddQty(x.planQty, "tấn")}` : ""}{x.noQty ? <div className="muted" style={{ fontSize: 10.5, fontFamily: "inherit" }}>{x.noQty} dòng cân xe chưa tách khối lượng</div> : null}</td>
+      </tr>)}</tbody></table>);
+};
 /* Mã tài xế: 6 số ngẫu nhiên, không trùng mã của lệnh ca nào còn mở (DD_ORDERS khai báo phía dưới, chỉ gọi lúc chạy) */
 const ddDrvCode = () => {
   const used = new Set(DD_ORDERS.filter(o => !["done", "cancelled"].includes(o.status) && o.drvCode).map(o => o.drvCode));
@@ -345,7 +415,7 @@ const DdProgress = ({ job }) => {
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-        <span className="mono">{ddQty(job.actual, ddUnit(job))}/{ddQty(job.plan, ddUnit(job))} {ddUnit(job)}{ddCntUnit(job) ? <span className="muted"> · {ddCntProg(job)}</span> : null}</span>
+        <span className="mono">{ddQty(job.actual, ddUnit(job))}/{ddQty(job.plan, ddUnit(job))} {ddUnit(job)}{ddLinesOn(job) && ddCntProg(job) ? <span className="muted"> · {ddCntProg(job)}</span> : null}</span>
         <span className="muted mono">{pct}%</span>
       </div>
       <div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 4, overflow: "hidden" }}>
@@ -460,7 +530,7 @@ const DdJobsScreen = ({ go, ctx }) => {
 
 /* ================= TẠO KẾ HOẠCH JOB ================= */
 const DdJobNewScreen = ({ go }) => {
-  const [f, setF] = React.useState({ customer: "", contract: "", quote: "", service: "bp", kind: "bulk", unit: "tấn", cntUnit: "", cntPlan: 0, contDir: "export", measure: "", line: "", lines: {}, groups: [{ dir: "direct", text: "", exp: 0, line: "", dest: "" }], contType: "40GP", contFe: "F", cargo: "", plan: 0, from: ddIso(ddToday()), to: ddIso(ddFmt(new Date(ddD(ddToday()).getTime() + 4 * 864e5))), location: ddLocOptions("bp")[0] || "", yard: "", vessel: "", owner: DD_ME.id, note: "" });
+  const [f, setF] = React.useState({ customer: "", contract: "", quote: "", service: "bp", kind: "bulk", unit: "tấn", cntUnit: "", cntPlan: 0, items: [], cntMode: "on", contDir: "export", measure: "", line: "", lines: {}, groups: [{ dir: "direct", text: "", exp: 0, line: "", dest: "" }], contType: "40GP", contFe: "F", cargo: "", plan: 0, from: ddIso(ddToday()), to: ddIso(ddFmt(new Date(ddD(ddToday()).getTime() + 4 * 864e5))), location: ddLocOptions("bp")[0] || "", yard: "", vessel: "", owner: DD_ME.id, note: "" });
   const [q, setQ] = React.useState("");
   const [toast, flash] = useKdToast();
   const set = (k, v) => setF(s => ({ ...s, [k]: v }));
@@ -496,7 +566,7 @@ const DdJobNewScreen = ({ go }) => {
     const id = ddNextJobId();
     const job = { id, customer: cus.id, contract: f.contract || null, quote: f.contract ? null : (f.quote || null), service: f.service, kind: f.kind,
       ...(isCont ? { contDir: (goodConts.length ? DD_DIR_ORDER.slice().sort((a, b) => (dirCnt[b] || 0) - (dirCnt[a] || 0))[0] : DD_DIR_ORDER.slice().sort((a, b) => (expDir[b] || 0) - (expDir[a] || 0))[0]), conts: goodConts.map(c => ({ no: c.no, type: c.type, iso: c.iso || null, fe: c.fe, wt: c.wt || null, dest: c.dest || null, seal: c.seal || null, cond: c.cond || null, booking: c.booking || null, dir: c.dir, line: c.line || null, status: "pending", warn: c.warn || null })), expect: goodConts.length ? null : expSum, expectDir: goodConts.length ? null : { direct: expDir.direct || 0, import: expDir.import || 0, thru: expDir.thru || 0, export: expDir.export || 0 }, line: null, cargo: f.cargo.trim() || ((Object.keys(dirCnt).length > 1 || DD_DIR_ORDER.filter(k => expDir[k]).length > 1) ? "Container hỗn hợp" : (dirCnt.thru || expDir.thru) ? "Container nhập bãi rồi xuất" : (dirCnt.import || expDir.import) ? "Container nhập lưu bãi" : (dirCnt.direct || expDir.direct) ? "Container xuất thẳng" : "Container xuất bãi"), plan: goodConts.length ? goodConts.length + goodConts.filter(c => c.dir === "thru").length : expSum + (expDir.thru || 0) }
-        : { cargo: f.cargo, unit: f.unit, plan: f.plan, measure: ddMeasureOpts(f.service, f.unit)[0], ...(f.unit === "tấn" && f.cntUnit ? { cntUnit: f.cntUnit, cntPlan: f.cntPlan || null } : {}) }), actual: 0,
+        : { cargo: f.cargo, unit: f.unit, plan: f.plan, measure: ddMeasureOpts(f.service, f.unit)[0], ...(f.unit === "tấn" ? { cntMode: f.cntMode, ...(f.cntMode !== "off" && ddItemsClean(f.items).length ? { items: ddItemsClean(f.items) } : {}) } : {}) }), actual: 0,
       from: fromD, to: toD, location: f.location, yard: f.yard.trim(), vessel: f.vessel || "—", owner: f.owner, status: "planned", note: f.note,
       kdNotify: null };
     job.log = [{ at: ddNow(), by: DD_ME.id, text: "Tạo kế hoạch job" }];
@@ -587,8 +657,7 @@ const DdJobNewScreen = ({ go }) => {
                 <div className="field"><label>Tên hàng <span className="req">*</span></label><input className="input" list="dd-kho-cargos" value={f.cargo} onChange={e => set("cargo", e.target.value)} placeholder={f.service === "kho" ? "Chọn theo danh mục hàng hóa của Kho" : "VD: Clinker rời, thép cuộn, xi măng bao"} />{f.service === "kho" && <datalist id="dd-kho-cargos">{ddKhoCargos().map(c => <option key={c} value={c} />)}</datalist>}</div>
                 <div className="field"><label>Đơn vị tính <span className="req">*</span></label><select className="select" value={f.unit} onChange={e => set("unit", e.target.value)}>{(f.service === "kho" ? ["tấn"] : DD_UNITS).map(u => <option key={u}>{u}</option>)}</select>{f.service === "kho" && <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>Kho quản lý theo tấn</div>}</div>
                 <div className="field"><label>Khối lượng kế hoạch ({f.unit}) <span className="req">*</span></label><DdQtyInput className="input mono" value={f.plan} onChange={v => set("plan", v)} /></div>
-                {f.unit === "tấn" && <div className="field" style={{ marginBottom: 0 }}><label>Đếm kèm <span className="opt">— tally nhập mỗi chuyến</span></label><select className="select" value={f.cntUnit} onChange={e => set("cntUnit", e.target.value)}><option value="">Không</option>{DD_CNT_UNITS.map(u => <option key={u} value={u}>Số {u}</option>)}</select></div>}
-                {f.unit === "tấn" && f.cntUnit && <div className="field" style={{ marginBottom: 0 }}><label>Số {f.cntUnit} kế hoạch <span className="opt">— không bắt buộc</span></label><input className="input mono" inputMode="numeric" value={f.cntPlan || ""} onChange={e => set("cntPlan", Number(e.target.value.replace(/\D/g, "")) || 0)} placeholder="VD: 1200" /></div>}
+                {f.unit === "tấn" && <DdItemsEditor items={f.items} onChange={v => set("items", v)} cntMode={f.cntMode} onMode={v => set("cntMode", v)} />}
                 <div className="muted" style={{ gridColumn: "1 / -1", fontSize: 12 }}>Cách ghi nhận tại hiện trường: <b>{DD_MEASURE[ddMeasureOpts(f.service, f.unit)[0]]}</b> (mặc định) — tally chọn lại được từng chuyến: {ddMeasureOpts(f.service, f.unit).map(m => DD_MEASURE[m]).join(" / ")}.{f.unit === "tấn" && f.cntUnit ? <> Mỗi chuyến tally nhập thêm <b>số {f.cntUnit}</b> (bắt buộc); sản lượng vẫn tính theo tấn.</> : null}</div>
               </div>
             ) : (
@@ -723,9 +792,10 @@ const DdJobNewScreen = ({ go }) => {
    hàng cont: loại / booking / tình trạng của cont chưa xong.
    Không sửa: khách hàng, dịch vụ, loại hàng hoá (gắn với HĐ và dữ liệu đã ghi). Mọi thay đổi ghi nhật ký job. */
 const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
-  const [f, setF] = React.useState({ cargo: j.cargo || "", unit: j.unit || "tấn", plan: j.plan || 0, measure: ddMeasure(j), cntUnit: j.cntUnit || "", cntPlan: j.cntPlan || 0, from: ddIso(j.from), to: ddIso(j.to),
+  const [f, setF] = React.useState({ cargo: j.cargo || "", unit: j.unit || "tấn", plan: j.plan || 0, measure: ddMeasure(j), cntUnit: j.cntUnit || "", cntPlan: j.cntPlan || 0, items: ddLinesOn(j) ? ddItems(j).map(x => ({ ...x })) : [], cntMode: ddLinesOn(j) ? "on" : "off", from: ddIso(j.from), to: ddIso(j.to),
     location: j.location || "", yard: j.yard || "", vessel: j.vessel && j.vessel !== "—" ? j.vessel : "", owner: j.owner || "", note: j.note || "" });
   const [ct, setCt] = React.useState({}); /* sửa từng cont: { [no]: { type, booking, cond } } */
+  const [del, setDel] = React.useState([]); /* cont xoá khỏi job (chốt 17/12): chỉ cont chưa gate in / out, chưa có bản ghi tally */
   const [reason, setReason] = React.useState("");
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const isCont = j.kind === "cont";
@@ -741,11 +811,22 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
   chg("Tàu / phương tiện", j.vessel && j.vessel !== "—" ? j.vessel : "", f.vessel.trim()); chg("KHTH phụ trách", ddPerson(j.owner).name, ddPerson(f.owner).name); chg("Ghi chú", j.note, f.note.trim());
   const contChanges = Object.entries(ct).map(([no, v]) => { const c = j.conts.find(x => x.no === no); const d = []; if (v.type !== undefined && v.type !== c.type) d.push(`loại ${c.type} → ${v.type}`); if (v.booking !== undefined && (v.booking || "") !== (c.booking || "")) d.push(`booking ${c.booking || "—"} → ${v.booking || "—"}`); if (v.cond !== undefined && (v.cond || "") !== (c.cond || "")) d.push(`tình trạng ${c.cond || "—"} → ${v.cond || "—"}`); return d.length ? { no, v, text: `${tlContFmt(no)}: ${d.join(", ")}` } : null; }).filter(Boolean);
   const err = (!isCont && !f.cargo.trim()) ? "Thiếu tên hàng" : (!isCont && !(f.plan > 0)) ? "Khối lượng kế hoạch phải > 0" : !f.from || !f.to || ddD(fromD) > ddD(toD) ? "Thời gian không hợp lệ" : null;
-  const needReason = j.status !== "planned";
+  if (!isCont && f.unit === "tấn") {
+    const was = ddLinesOn(j) ? ddItems(j) : [], now = f.cntMode === "off" ? [] : ddItemsClean(f.items), txt = (xs) => xs.map(x => `${x.name}${x.unit ? ` (${x.unit})` : ""}${x.plan ? ` ${x.plan}` : ""}${x.planQty ? ` ${x.planQty}t` : ""}`).join(", ") || "không đếm";
+    if (txt(was) !== txt(now) || (j.cntMode === "off") !== (f.cntMode === "off")) changes.push(`Loại hàng: ${txt(was)} → ${txt(now)}`);
+  }
+  const canDel = (c) => !c.gin && !c.gout && !(typeof DD_RECORDS !== "undefined" && DD_RECORDS.some(r => r.cont === c.no && r.job === j.id && r.status !== "void"));
+  if (del.length) changes.push(`Xoá ${del.length} cont khỏi job: ${del.map(tlContFmt).join(", ")}`);
+  const needReason = j.status !== "planned" || del.length > 0;
   const total = changes.length + contChanges.length;
   const save = () => {
     j.cargo = f.cargo.trim(); j.from = fromD; j.to = toD; j.location = f.location; j.yard = f.yard.trim(); j.vessel = f.vessel.trim() || "—"; j.owner = f.owner; j.note = f.note.trim();
-    if (!isCont) { j.unit = f.unit; j.plan = f.plan; j.measure = f.measure; j.cntUnit = f.unit === "tấn" && f.cntUnit || null; j.cntPlan = j.cntUnit ? (f.cntPlan || null) : null; }
+    if (!isCont) { j.unit = f.unit; j.plan = f.plan; j.measure = f.measure; if (f.unit === "tấn") { j.cntMode = f.cntMode; j.items = f.cntMode === "off" ? [] : ddItemsClean(f.items); } }
+    if (del.length) {
+      const gone = j.conts.filter(c => del.includes(c.no));
+      j.removedConts = [...(j.removedConts || []), ...gone.map(c => ({ no: c.no, type: c.type, fe: c.fe, dir: c.dir || null, at: ddNow(), by: DD_ME.id, reason: reason.trim() }))];
+      j.conts = j.conts.filter(c => !del.includes(c.no)); j.plan = ddContLuot(j); if (j.expect) j.expect = Math.max(0, j.expect - gone.length);
+    }
     contChanges.forEach(({ no, v }) => { const c = j.conts.find(x => x.no === no); if (v.type) c.type = v.type; if (v.booking !== undefined) c.booking = v.booking || null; if (v.cond !== undefined) c.cond = v.cond || null; });
     ddJobLog(j, `Sửa job: ${[...changes, ...contChanges.map(x => x.text)].join("; ")}${reason.trim() ? ` · lý do: ${reason.trim()}` : ""}`);
     onDone(`Đã sửa ${total} mục`);
@@ -758,8 +839,7 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
         {F({ label: isCont ? "Mô tả hàng" : "Tên hàng *", wide: true, children: <input className="input" value={f.cargo} onChange={e => set("cargo", e.target.value)} /> })}
         {!isCont && F({ label: `Đơn vị${hasRec ? " (đã có ghi nhận — không đổi)" : ""}`, children: <select className="select" disabled={hasRec} value={f.unit} onChange={e => setF(x => ({ ...x, unit: e.target.value, measure: ddMeasureOpts(j.service, e.target.value)[0] }))}>{DD_UNITS.map(u => <option key={u}>{u}</option>)}</select> })}
         {!isCont && F({ label: `Khối lượng kế hoạch (${f.unit}) *`, children: <DdQtyInput className="input mono" value={f.plan} onChange={v => set("plan", v)} /> })}
-        {!isCont && f.unit === "tấn" && F({ label: "Đếm kèm (tally nhập mỗi chuyến)", children: <select className="select" value={f.cntUnit} onChange={e => set("cntUnit", e.target.value)}><option value="">Không</option>{DD_CNT_UNITS.map(u => <option key={u} value={u}>Số {u}</option>)}</select> })}
-        {!isCont && f.unit === "tấn" && f.cntUnit && F({ label: `Số ${f.cntUnit} kế hoạch (không bắt buộc)`, children: <input className="input mono" inputMode="numeric" value={f.cntPlan || ""} onChange={e => set("cntPlan", Number(e.target.value.replace(/\D/g, "")) || 0)} /> })}
+        {!isCont && f.unit === "tấn" && <DdItemsEditor items={f.items} onChange={v => set("items", v)} cntMode={f.cntMode} onMode={v => set("cntMode", v)} />}
         {!isCont && F({ label: "Cách ghi nhận mặc định", children: <select className="select" value={f.measure} onChange={e => set("measure", e.target.value)}>{ddMeasureOpts(j.service, f.unit).map(m => <option key={m} value={m}>{DD_MEASURE[m]}</option>)}</select> })}
         {F({ label: "Từ ngày", children: <input className="input" type="date" value={f.from} onChange={e => set("from", e.target.value)} /> })}
         {F({ label: "Đến ngày", children: <input className="input" type="date" value={f.to} onChange={e => set("to", e.target.value)} /> })}
@@ -770,15 +850,16 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
         {F({ label: "Ghi chú", wide: true, children: <input className="input" value={f.note} onChange={e => set("note", e.target.value)} /> })}
       </div>
       {isCont && openConts.length > 0 && (<div style={{ marginTop: 12 }}>
-        <div className="muted" style={{ marginBottom: 4 }}>Cont chưa xong ({openConts.length}) — sửa loại / booking / tình trạng</div>
-        <div style={{ border: "1px solid var(--line)", borderRadius: 6, maxHeight: 240, overflow: "auto" }}><table className="tbl"><thead><tr><th>Số cont</th><th>Loại</th><th>Booking</th><th>Tình trạng</th></tr></thead>
-          <tbody>{openConts.map(c => { const v = ct[c.no] || {}; const up = (k, val) => setCt(x => ({ ...x, [c.no]: { ...(x[c.no] || {}), [k]: val } })); return (
-            <tr key={c.no}><td className="mono" style={{ fontSize: 12 }}>{tlContFmt(c.no)}</td>
+        <div className="muted" style={{ marginBottom: 4 }}>Cont chưa xong ({openConts.length}) — sửa loại / booking / tình trạng · cont chưa gate bấm "Xoá" nếu không làm / đổi cont (đổi cont: xoá rồi thêm cont mới)</div>
+        <div style={{ border: "1px solid var(--line)", borderRadius: 6, maxHeight: 240, overflow: "auto" }}><table className="tbl"><thead><tr><th>Số cont</th><th>Loại</th><th>Booking</th><th>Tình trạng</th><th style={{ width: 70 }}></th></tr></thead>
+          <tbody>{openConts.map(c => { const v = ct[c.no] || {}; const up = (k, val) => setCt(x => ({ ...x, [c.no]: { ...(x[c.no] || {}), [k]: val } })); const gone = del.includes(c.no); return (
+            <tr key={c.no} style={{ opacity: gone ? .45 : 1, textDecoration: gone ? "line-through" : undefined }}><td className="mono" style={{ fontSize: 12 }}>{tlContFmt(c.no)}</td>
               <td><select className="select" style={{ height: 26, fontSize: 11.5, width: 80 }} value={v.type ?? c.type} onChange={e => up("type", e.target.value)}>{[...new Set([...DD_CONT_TYPES, c.type])].map(t => <option key={t}>{t}</option>)}</select></td>
               <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 130 }} value={v.booking ?? (c.booking || "")} onChange={e => up("booking", e.target.value.toUpperCase().replace(/\s+/g, ""))} /></td>
-              <td><input className="input" style={{ height: 26, fontSize: 11.5, width: 130 }} value={v.cond ?? (c.cond || "")} onChange={e => up("cond", e.target.value)} /></td></tr>); })}</tbody></table></div>
+              <td><input className="input" style={{ height: 26, fontSize: 11.5, width: 130 }} value={v.cond ?? (c.cond || "")} onChange={e => up("cond", e.target.value)} /></td>
+              <td>{canDel(c) ? <button className={`btn btn-sm ${gone ? "" : "ghost"}`} style={{ color: gone ? undefined : "var(--st-danger)" }} onClick={() => setDel(d => gone ? d.filter(x => x !== c.no) : [...d, c.no])}>{gone ? "Giữ lại" : "Xoá"}</button> : <span className="muted" style={{ fontSize: 11 }} title="Đã gate in / out hoặc có bản ghi tally — dùng Đóng sớm">đã gate</span>}</td></tr>); })}</tbody></table></div>
       </div>)}
-      {needReason && <div className="field" style={{ marginTop: 10, marginBottom: 0 }}><label>Lý do sửa <span className="req">*</span> <span className="opt">— job đang thực hiện</span></label><input className="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="VD: KH đổi tàu; bổ sung booking" /></div>}
+      {needReason && <div className="field" style={{ marginTop: 10, marginBottom: 0 }}><label>Lý do sửa <span className="req">*</span> <span className="opt">— {del.length ? "bắt buộc khi xoá cont (VD: cont không làm, KH đổi cont)" : "job đang thực hiện"}</span></label><input className="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="VD: KH đổi tàu; bổ sung booking" /></div>}
       <div className="row" style={{ gap: 8, marginTop: 10, alignItems: "center" }}>
         <span className="muted" style={{ flex: 1 }}>{err ? <span style={{ color: "var(--st-danger)" }}>{err}</span> : total ? `${total} thay đổi sẽ ghi vào nhật ký job` : "Chưa có thay đổi"}</span>
         <button className="btn ghost btn-sm" onClick={onCancel}>Huỷ</button>
@@ -922,11 +1003,18 @@ const DdJobDetailScreen = ({ go, ctx }) => {
             )}
           </div>
 
+          {j.kind !== "cont" && ddLinesOn(j) && (
+            <div className="card" style={{ marginBottom: 18 }}>
+              <div className="card-head"><div><h3>Tổng hợp theo loại hàng</h3><div className="sub">Số lượng / khối lượng tally ghi theo từng chuyến (không tính bản ghi huỷ, bị trả lại) · số sau "/" là kế hoạch</div></div></div>
+              <div style={{ padding: "0 16px 14px" }}><DdItemSum j={j} /></div>
+            </div>
+          )}
           {j.kind === "cont" && (
             <div className="card" style={{ marginBottom: 18 }}>
               <div className="card-head"><div><h3>Danh sách container</h3><div className="sub">Nhập: xong khi gate in · xuất: xong khi gate out · KHTH đổi được hướng cont chưa gate</div></div></div>
               <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap" }}>{ddDirProgress(j).map(x => <div key={x.k} style={{ flex: "1 1 180px", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><b>{DD_CONT_DIR[x.k]}</b><span className="mono">{x.done}/{x.total}</span></div><div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6, overflow: "hidden" }}><div style={{ width: `${x.total ? Math.round(x.done / x.total * 100) : 0}%`, height: "100%", background: "var(--brand-ink)" }}></div></div>{x.inn != null && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Đã nhập bãi {x.inn}/{x.total} · đã xuất {x.done}/{x.total}</div>}{x.exp > x.n && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>còn thiếu {x.exp - x.n} cont trong danh sách</div>}</div>)}</div>
               <div style={{ padding: "0 16px 12px", maxWidth: 520 }}><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Tổng hợp theo hiện trạng · cỡ cont (20' = 1 TEU · 40', 45' = 2 TEU · đã làm = đã gate theo hướng)</div><DdContSum j={j} /></div>
+              {(j.removedConts || []).length > 0 && <div className="muted" style={{ padding: "0 16px 10px", fontSize: 11.5 }}>Đã xoá khỏi job {j.removedConts.length} cont: {j.removedConts.map(r => `${tlContFmt(r.no)} (${r.at.slice(0, 5)} · ${r.reason || "—"})`).join("; ")}</div>}
               <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: "auto" }}><table className="tbl">
                 <thead><tr><th>Số cont</th><th style={{ width: 80 }}>Loại</th><th style={{ width: 54 }}>F/E</th><th style={{ width: 74 }}>Cảng đích</th><th style={{ width: 146 }}>Hướng</th><th>Xe</th><th style={{ width: 96 }}>Gate · tally</th><th style={{ width: 104 }}>Trạng thái</th></tr></thead>
                 <tbody>{j.conts.map(c => (
@@ -1017,7 +1105,7 @@ const DdJobDetailScreen = ({ go, ctx }) => {
               <div className="card-head"><h3>Chốt sản lượng</h3><DdBadge map={DD_JOB_STATUS} s={j.status} /></div>
               <div className="card-body" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}><span className="muted">Sản lượng thực tế</span><b className="mono">{ddQty(j.actual, ddUnit(j))} {ddUnit(j)}</b></div>
-                {ddCntUnit(j) && <div style={{ display: "flex", justifyContent: "space-between", marginTop: -6, marginBottom: 10 }}><span className="muted">Số {ddCntUnit(j)} (đếm kèm)</span><b className="mono">{ddCntProg(j)}</b></div>}
+                {ddLinesOn(j) && <div style={{ display: "flex", justifyContent: "space-between", marginTop: -6, marginBottom: 10 }}><span className="muted">Số đếm</span><b className="mono">{ddCntProg(j)}</b></div>}
                 {j.kind === "cont" && (() => { const rows = DD_DIR_ORDER.map(k => { const cs = k === "thru" ? j.conts.filter(c => ddCDir(c, j) === k && c.gin).flatMap(c => c.gout ? [c, c] : [c]) : j.conts.filter(c => ddCDir(c, j) === k && !c.closedAs && ddContDone(c, j)); return { k, n: cs.length, teu: cs.reduce((t, c) => t + (String(c.type).startsWith("4") ? 2 : 1), 0), wt: cs.reduce((t, c) => t + (c.wt || 0), 0), fcl: cs.filter(c => c.fe === "F").length }; }).filter(r => r.n); return rows.length ? (
                   <div style={{ marginBottom: 10, border: "1px solid var(--line)", borderRadius: "var(--r-sm)" }}><div className="muted" style={{ fontSize: 11.5, padding: "6px 10px", borderBottom: "1px solid var(--line)" }}>Bàn giao theo hướng</div>
                     {rows.map(r => <div key={r.k} style={{ padding: "6px 10px", borderTop: "1px dashed var(--line)" }}><div style={{ display: "flex", justifyContent: "space-between" }}><b>{DD_DIR_SHORT[r.k]}</b><span className="mono">{r.n} {r.k === "thru" ? "lượt" : "cont"} · {r.teu} TEU</span></div><div className="muted" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5 }}><span>{r.fcl} FCL · {r.n - r.fcl} MTY</span><span className="mono">{ddQty(r.wt)} t</span></div></div>)}</div>) : null; })()}
@@ -1411,4 +1499,4 @@ const DdModule = ({ onBack }) => {
   );
 };
 
-Object.assign(window, { DD_CNT_UNITS, ddCntUnit, ddCntFmt, ddCntSum, ddJobCnt, ddCntProg, ddContWaits, ddYardOutCheck, ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });
+Object.assign(window, { ddLinesOn, ddItems, ddRecLines, ddUnitsTxt, ddLinesTxt, ddItemSum, ddAddItem, DdItemsEditor, DdItemSum, ddItemsClean, DD_CNT_UNITS, ddCntUnit, ddCntFmt, ddCntSum, ddJobCnt, ddCntProg, ddContWaits, ddYardOutCheck, ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });

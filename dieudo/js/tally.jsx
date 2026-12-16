@@ -81,6 +81,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   const [yq, setYq] = React.useState("");
   const [q, setQ] = React.useState("");
   const [msg, setMsg] = React.useState(null);
+  const [ln, setLn] = React.useState(null); /* các dòng hàng của chuyến (loại hàng · số lượng · đơn vị · khối lượng) — null = chưa nhập lại */
   const [cntIn, setCntIn] = React.useState(null); /* số tấm / cuộn đếm kèm của chuyến (null = chưa nhập lại) */
   const [bill, setBill] = React.useState(""); /* số bill / phiếu của nhà máy (cách ghi nhận "bill") */
   const [np, setNp] = React.useState({ plate: "", owner: "" }); /* xe ngoài danh sách: tally tự nhập biển */
@@ -112,6 +113,8 @@ const TlPhone = ({ me, offline, onChange }) => {
   const caTotal = recs.filter(r => r.status !== "returned").reduce((t, r) => t + r.qty, 0);
   const unit = job ? ddUnit(job) : "";
   const cu = job ? ddCntUnit(job) : null; /* đơn vị đếm kèm (tấm, cuộn…) */
+  const linesOn = job ? ddLinesOn(job) : false; /* job theo tấn: mỗi chuyến ghi loại hàng + số đếm (chốt 17/12) */
+  const recT = (r) => { const ls = linesOn && r ? ddRecLines(r, job) : []; return ls.length ? ` · ${ddUnitsTxt(ls)}` : ""; };
   const cntT = (n) => cu && n != null ? ` · ${ddCntFmt(n)} ${cu}` : "";
   const dec = unit !== "cont"; /* mọi đơn vị nhập được 3 chữ số thập phân */
 
@@ -124,7 +127,7 @@ const TlPhone = ({ me, offline, onChange }) => {
     DD_RECORDS.push(r);
     job.actual = Math.round((job.actual + r.qty) * 1000) / 1000;
     if (o.status === "sent") o.status = "running";
-    ddJobLog(job, r.cont ? `${o.id} · Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}${r.plate ? ` · xe ${r.plate}` : ""}${r.offList ? " (ngoài DS)" : ""}` : `${o.id} · ghi nhận ${r.plate || ""}: ${tlFmt(r.qty, unit)} ${unit}${cntT(r.cnt)}${r.meth === "bill" ? ` · theo bill ${r.billNo || ""}` : r.w1 ? " · cân xe" : ""}${r.offList ? " (xe ngoài DS)" : ""}`, me.id);
+    ddJobLog(job, r.cont ? `${o.id} · Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}${r.plate ? ` · xe ${r.plate}` : ""}${r.offList ? " (ngoài DS)" : ""}` : `${o.id} · ghi nhận ${r.plate || ""}: ${tlFmt(r.qty, unit)} ${unit}${r.lines ? ` · ${ddLinesTxt(r.lines, true)}` : cntT(r.cnt)}${r.meth === "bill" ? ` · theo bill ${r.billNo || ""}` : r.w1 ? " · cân xe" : ""}${r.offList ? " (xe ngoài DS)" : ""}`, me.id);
     window.ddJobTouch?.(job, me.id);
     onChange(); return r;
   };
@@ -144,7 +147,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   };
   /* Cách ghi nhận hàng rời: tally chọn từng chuyến, mặc định theo job */
   const tripOpts = () => job && job.kind !== "cont" ? ddMeasureOpts(job.service, job.unit || "tấn") : [];
-  const startTrip = (p, m) => { const meth = m || ddMeasure(job); setPad(""); setCntIn(null); setBill(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(meth === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual", meth }); };
+  const startTrip = (p, m) => { const meth = m || ddMeasure(job); setPad(""); setCntIn(null); setLn(null); setBill(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(meth === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual", meth }); };
   const TL_METH_SHORT = { scale: "Cân xe", bill: "Bill nhà máy", hook: "Cân treo", count: "Đếm", manual: "Nhập tay" };
   const methChips = (cur) => tripOpts().length > 1 && !st.edit && !st.req ? (
     <div style={{ marginBottom: 8 }}><div className="tl-muted" style={{ fontSize: 12, marginBottom: 4 }}>Cách ghi nhận chuyến này</div>
@@ -233,7 +236,7 @@ const TlPhone = ({ me, offline, onChange }) => {
           <div className="tl-num">{tlFmt(caTotal, unit)} <small>{pct != null ? `/ ${ddTargetTxt(o, unit)}` : unit}</small></div>
           {cu && <div style={{ fontSize: 13, fontWeight: 600 }}>{ddCntFmt(ddCntSum(recs.filter(r => r.status !== "returned")))} {cu} trong ca</div>}
           {pct != null && <div className="tl-track"><div style={{ width: pct + "%" }}></div></div>}
-          <div style={{ fontSize: 12, opacity: .85, marginTop: 6 }}>Lũy kế job: {tlFmt(job.actual, unit)} / {ddQty(job.plan, unit)} {unit}{cu ? ` · ${ddCntProg(job)}` : ""}{left != null ? ` · còn ${left} cont` : ""}</div>
+          <div style={{ fontSize: 12, opacity: .85, marginTop: 6 }}>Lũy kế job: {tlFmt(job.actual, unit)} / {ddQty(job.plan, unit)} {unit}{linesOn && ddCntProg(job) ? ` · ${ddCntProg(job)}` : ""}{left != null ? ` · còn ${left} cont` : ""}</div>
         </div>
         {o.note && <div className="tl-note"><b>Chỉ dẫn KHTH:</b> {o.note}</div>}
         {ddCranes(o).length > 0 && <div style={{ margin: "0 0 10px" }}>
@@ -271,10 +274,10 @@ const TlPhone = ({ me, offline, onChange }) => {
         </div>}
         {last && (
           <div className="tl-last">
-            <div><div className="tl-muted">Bản ghi gần nhất của tôi · {last.at.slice(-5)}</div><b>{last.cont ? `${last.gate === "in" ? "Gate In" : "Gate Out"} ${tlContFmt(last.cont)}` : `${tlFmt(last.qty)} ${unit}${cntT(last.cnt)}`}</b> · {last.cont ? (last.plate || TL_CH[last.ch] || "") : last.plate}</div>
+            <div><div className="tl-muted">Bản ghi gần nhất của tôi · {last.at.slice(-5)}</div><b>{last.cont ? `${last.gate === "in" ? "Gate In" : "Gate Out"} ${tlContFmt(last.cont)}` : `${tlFmt(last.qty)} ${unit}${linesOn ? recT(last) : cntT(last.cnt)}`}</b> · {last.cont ? (last.plate || TL_CH[last.ch] || "") : last.plate}</div>
             {last.status !== "editReq" && last.status !== "returned" && (last.cont
               ? <button className="tl-link" onClick={() => undoCont(last)}>Huỷ</button>
-              : <button className="tl-link" onClick={() => { setPad(String(last.qty).replace(".", ",")); go("pad", { order: o.id, plate: last.plate, edit: last.id }); }}>Sửa</button>)}
+              : <button className="tl-link" onClick={() => { setPad(String(last.qty).replace(".", ",")); setLn(null); go("pad", { order: o.id, plate: last.plate, edit: last.id }); }}>Sửa</button>)}
           </div>
         )}
         {job.kind === "cont" && (job.conts || []).length > 0 && <div className="tl-confirm" style={{ textAlign: "left", padding: 10, marginBottom: 10 }}>
@@ -309,12 +312,12 @@ const TlPhone = ({ me, offline, onChange }) => {
         {o.vehicles.length === 0 && <div className="tl-empty">Lệnh ca chưa đăng ký phương tiện — báo KHTH.</div>}
         {vehHit(o.vehicles).length === 0 && o.vehicles.length > 0 && !vehHit((o.extraVeh || []).map(v => v.plate)).length && <div className="tl-empty">Không thấy xe "{vq}" trong lệnh ca — bấm nút đỏ bên dưới để nhập biển.</div>}
         {vehHit(o.vehicles).map(p => { const v = ddVeh(p); const t = trips(p); return (
-          <button key={p} className="tl-choice" onClick={() => { setPad(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }}>
+          <button key={p} className="tl-choice" onClick={() => { setPad(""); setLn(null); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }}>
             <div style={{ textAlign: "left" }}><span className="tl-plate">{p}</span><div className="tl-muted" style={{ marginTop: 4 }}>{v.type}</div></div>
             <span className="tl-muted" style={{ textAlign: "right" }}>{t.length} chuyến<br/>{tlFmt(t.reduce((s, r) => s + r.qty, 0))} {unit}</span>
           </button>); })}
         {(o.extraVeh || []).filter(v => vehHit([v.plate]).length).map(({ plate: p, owner }) => { const t = trips(p); return (
-          <button key={p} className="tl-choice" onClick={() => { setPad(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }}>
+          <button key={p} className="tl-choice" onClick={() => { setPad(""); setLn(null); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }}>
             <div style={{ textAlign: "left" }}><span className="tl-plate">{p}</span><div className="tl-muted" style={{ marginTop: 4, color: "#B45309" }}>Ngoài danh sách{owner ? ` · ${owner}` : ""} · đã báo KHTH</div></div>
             <span className="tl-muted" style={{ textAlign: "right" }}>{t.length} chuyến<br/>{tlFmt(t.reduce((s, r) => s + r.qty, 0))} {unit}</span>
           </button>); })}
@@ -332,7 +335,7 @@ const TlPhone = ({ me, offline, onChange }) => {
       const p = known || plate;
       if (!known) addOffList(p, np.owner.trim());
       if (st.next === "cont") go("contOk", { ...st.back, truck: p });
-      else { setPad(""); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }
+      else { setPad(""); setLn(null); setW({ f: 1, a: "", b: "", src: "manual" }); go(ddMeasure(job) === "scale" ? "w" : "pad", { order: o.id, plate: p, src: "manual" }); }
     };
     body = (<>
       <Bar title="Xe ngoài danh sách" sub="Nhập biển số · vẫn ghi nhận sản lượng" back={() => st.next === "cont" ? go("truck", st.back) : go("veh", { order: o.id })} />
@@ -398,24 +401,49 @@ const TlPhone = ({ me, offline, onChange }) => {
     const orig = target || (st.req && DD_RECORDS.find(r => r.id === st.req));
     const cv = cntIn ?? (orig && orig.cnt != null ? String(orig.cnt) : "");
     const cnt = cu && cv !== "" ? Number(cv) : null;
-    const needCnt = cu && cnt == null;
+    /* các dòng hàng */
+    const tlNewLine = () => { const it = ddItems(job)[0]; return { item: it.name, cnt: "", unit: it.unit || "", qty: "" }; };
+    const origLs = orig ? ddRecLines(orig, job) : [];
+    const lines = ln ?? (origLs.length ? origLs.map(l => ({ item: l.item, cnt: String(l.cnt ?? ""), unit: l.unit || "", qty: origLs.length > 1 && l.qty != null ? String(l.qty).replace(".", ",") : "" })) : [tlNewLine()]);
+    const setLine = (i, p) => setLn(lines.map((x, n) => n === i ? { ...x, ...p } : x));
+    const isScale = (st.meth || ddMeasure(job)) === "scale" || !!st.w1;
+    const chk = (() => {
+      const r3 = (x) => Math.round(x * 1000) / 1000, T = st.qty || 0;
+      const L = lines.map(l => ({ item: String(l.item || "").trim(), cnt: Number(l.cnt) || 0, unit: String(l.unit || "").trim(), qty: l.qty === "" || l.qty == null ? null : Number(String(l.qty).replace(",", ".")) }));
+      const res = { out: L, err: null, auto: -1, rest: 0 };
+      if (!linesOn) return res;
+      if (L.some(l => !l.item)) return { ...res, err: "Chọn loại hàng cho từng dòng" };
+      if (L.some(l => !(l.cnt > 0))) return { ...res, err: "Nhập số lượng (VD 5 cuộn) cho từng dòng" };
+      if (L.some(l => !l.unit)) return { ...res, err: "Nhập đơn vị (cuộn, cây rời…) cho từng dòng" };
+      if (L.some(l => l.qty != null && !(l.qty > 0))) return { ...res, err: "Khối lượng dòng phải lớn hơn 0" };
+      if (L.length === 1) return { ...res, out: [{ ...L[0], qty: T }] };
+      const blanks = L.map((l, i) => l.qty == null ? i : -1).filter(i => i >= 0), sum = r3(L.reduce((t, l) => t + (l.qty || 0), 0));
+      if (!blanks.length) return Math.abs(sum - T) > 0.0005 ? { ...res, err: `Tổng khối lượng các dòng ${tlFmt(sum)} ≠ ${tlFmt(T)} ${unit} của chuyến` } : res;
+      if (sum > T + 0.0005) return { ...res, err: `Các dòng đã nhập ${tlFmt(sum)} vượt ${tlFmt(T)} ${unit} của chuyến` };
+      if (blanks.length === 1) { const rest = r3(T - sum); if (!(rest > 0)) return { ...res, err: "Dòng để trống không còn khối lượng — xoá dòng hoặc sửa số" }; return { ...res, auto: blanks[0], rest, out: L.map((l, i) => i === blanks[0] ? { ...l, qty: rest } : l) }; }
+      return isScale ? res : { ...res, err: "Nhập khối lượng từng dòng (để trống tối đa 1 dòng — tự lấy phần còn lại)" };
+    })();
+    const needCnt = linesOn ? !!chk.err : (cu && cnt == null);
+    const lsSame = (a, b) => JSON.stringify(a.map(l => [l.item, l.cnt, l.unit, l.qty])) === JSON.stringify(b.map(l => [l.item, Number(l.cnt), l.unit, l.qty]));
     const save = () => {
       if (st.edit) {
         job.actual = Math.round((job.actual - target.qty + st.qty) * 1000) / 1000;
-        const cntCh = cu && cnt !== (target.cnt ?? null);
-        target.hist = [...(target.hist || []), { at: `${ddNow()}`, by: me.id, from: target.qty, to: st.qty, kind: "Tally tự sửa", ...(cntCh ? { cntFrom: target.cnt ?? null, cntTo: cnt } : {}), ...(st.reason ? { reason: st.reason } : {}) }];
+        const cntCh = !linesOn && cu && cnt !== (target.cnt ?? null);
+        const lnCh = linesOn && !lsSame(chk.out, origLs);
+        target.hist = [...(target.hist || []), { at: `${ddNow()}`, by: me.id, from: target.qty, to: st.qty, kind: "Tally tự sửa", ...(cntCh ? { cntFrom: target.cnt ?? null, cntTo: cnt } : {}), ...(lnCh ? { linesFrom: ddLinesTxt(origLs, true) || "—", linesTo: ddLinesTxt(chk.out, true) } : {}), ...(st.reason ? { reason: st.reason } : {}) }];
         ddJobLog(job, `${o.id} · tally sửa bản ghi ${target.plate || ""}: ${tlFmt(target.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}${st.reason ? ` · lý do: ${st.reason}` : ""}`, me.id);
         if (target.status === "returned") target.status = ddRecOpenStatus(DD_ORDERS.find(x => x.id === target.order) || o);
-        if (cu && cnt !== (target.cnt ?? null)) { ddJobLog(job, `${o.id} · sửa số ${cu} ${target.plate || ""}: ${target.cnt != null ? ddCntFmt(target.cnt) : "—"} → ${ddCntFmt(cnt)}`, me.id); target.cntPrev = target.cnt ?? null; target.cnt = cnt; }
+        if (lnCh) { ddJobLog(job, `${o.id} · sửa hàng trên chuyến ${target.plate || ""}: ${ddLinesTxt(origLs, true) || "—"} → ${ddLinesTxt(chk.out, true)}`, me.id); target.lines = chk.out; delete target.cnt; }
+        if (cntCh) { ddJobLog(job, `${o.id} · sửa số ${cu} ${target.plate || ""}: ${target.cnt != null ? ddCntFmt(target.cnt) : "—"} → ${ddCntFmt(cnt)}`, me.id); target.cntPrev = target.cnt ?? null; target.cnt = cnt; }
         target.prev = target.qty; target.qty = st.qty; target.edited = true; if (st.abnormal) target.abnormal = true;
-        setCntIn(null); onChange(); toast("Đã sửa bản ghi · văn phòng thấy nhãn Đã sửa"); go("order", { order: o.id });
+        setCntIn(null); setLn(null); onChange(); toast("Đã sửa bản ghi · văn phòng thấy nhãn Đã sửa"); go("order", { order: o.id });
       } else if (st.req) {
         const r = DD_RECORDS.find(x => x.id === st.req);
         DD_EDIT_REQS.unshift({ id: ddNewId("YC"), record: r.id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, from: r.qty, to: st.qty, ...(cu && cnt !== (orig.cnt ?? null) ? { cntFrom: orig.cnt ?? null, cntTo: cnt } : {}), reason: st.reason, status: "pending" });
         r.status = "editReq"; ddJobLog(job, `${o.id} · xin sửa bản ghi ${r.plate || ""}: ${tlFmt(r.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}${cu && cnt !== (orig.cnt ?? null) ? ` · số ${cu} ${orig.cnt != null ? ddCntFmt(orig.cnt) : "—"} → ${ddCntFmt(cnt)}` : ""} · lý do: ${st.reason}`, me.id); setCntIn(null); onChange(); toast("Đã gửi yêu cầu sửa cho văn phòng"); go("records", { order: o.id });
       } else {
-        addRecord({ plate: st.plate, qty: st.qty, ...(cu ? { cnt } : {}), src: st.src || "manual", meth: st.meth || ddMeasure(job), ...(st.billNo ? { billNo: st.billNo } : {}), ...(offList(st.plate) ? { offList: true } : {}), ...(st.w1 ? { w1: st.w1, w2: st.w2 } : {}), ...(st.abnormal ? { abnormal: true } : {}) });
-        setCntIn(null); toast(`Đã ghi ${st.plate}: ${tlFmt(st.qty)} ${unit}${cntT(cnt)}${offline ? " · chờ đồng bộ" : ""}`); go("veh", { order: o.id });
+        addRecord({ plate: st.plate, qty: st.qty, ...(linesOn ? { lines: chk.out } : cu ? { cnt } : {}), src: st.src || "manual", meth: st.meth || ddMeasure(job), ...(st.billNo ? { billNo: st.billNo } : {}), ...(offList(st.plate) ? { offList: true } : {}), ...(st.w1 ? { w1: st.w1, w2: st.w2 } : {}), ...(st.abnormal ? { abnormal: true } : {}) });
+        setCntIn(null); setLn(null); toast(`Đã ghi ${st.plate}: ${tlFmt(st.qty)} ${unit}${linesOn ? ` · ${ddUnitsTxt(chk.out)}` : cntT(cnt)}${offline ? " · chờ đồng bộ" : ""}`); go("veh", { order: o.id });
       }
     };
     body = (<>
@@ -425,7 +453,31 @@ const TlPhone = ({ me, offline, onChange }) => {
           <span className="tl-plate" style={{ fontSize: 20 }}>{st.plate}</span>
           <div className="tl-big" style={{ fontSize: 40 }}>{tlFmt(st.qty)} <small style={{ fontSize: 18 }}>{unit}</small></div>
           {target && <div className="tl-muted">Trước: {tlFmt(target.qty)} {unit}</div>}
-          {cu && <div style={{ width: "100%", margin: "10px 0 4px" }}>
+          {linesOn && <div style={{ width: "100%", margin: "10px 0 4px", textAlign: "left" }}>
+            <div className="tl-muted" style={{ marginBottom: 6 }}>Hàng trên chuyến <b style={{ color: "#DC2626" }}>*</b> · loại hàng + số lượng + đơn vị{lines.length > 1 ? " + khối lượng" : ""}</div>
+            <datalist id="tl-units">{DD_CNT_UNITS.map(u => <option key={u} value={u} />)}</datalist>
+            {lines.map((l, i) => { const its = ddItems(job); const idx = its.findIndex(x => x.name === l.item && (x.unit || "") === (l.unit || "")); const idx2 = idx >= 0 ? idx : its.findIndex(x => x.name === l.item); return (
+              <div key={i} style={{ border: "1.5px solid #CBD5E1", borderRadius: 12, padding: 8, marginBottom: 8, background: "#fff" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
+                  <b style={{ fontSize: 13, color: "#64748B", width: 18 }}>{i + 1}.</b>
+                  <select className="select" style={{ flex: 1, height: 44, fontSize: 15 }} value={idx2 >= 0 ? String(idx2) : "__cur"} onChange={e => { const v = e.target.value; if (v === "__new") { const name = (window.prompt("Tên loại hàng mới (VD: Tôn đen):", "") || "").trim(); if (!name) return; ddAddItem(job, name, l.unit, me.id); onChange(); setLine(i, { item: name }); return; } if (v === "__cur") return; const it = its[Number(v)]; setLine(i, { item: it.name, unit: it.unit || l.unit }); }}>
+                    {idx2 < 0 && <option value="__cur">{l.item}</option>}
+                    {its.map((x, n) => <option key={n} value={String(n)}>{x.name}{x.unit ? ` · ${x.unit}` : ""}</option>)}
+                    <option value="__new">+ Loại hàng mới…</option>
+                  </select>
+                  {lines.length > 1 && <button className="tl-sec" style={{ width: 40, height: 44, padding: 0, minWidth: 0 }} onClick={() => setLn(lines.filter((_, n) => n !== i))}>✕</button>}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: lines.length > 1 ? "1fr 1fr 1.2fr" : "1fr 1fr", gap: 6 }}>
+                  <input className="input mono" inputMode="numeric" style={{ height: 48, fontSize: 20, fontWeight: 700, textAlign: "center" }} placeholder="Số lượng" value={l.cnt} onChange={e => setLine(i, { cnt: e.target.value.replace(/\D/g, "").slice(0, 6) })} />
+                  <input className="input" list="tl-units" style={{ height: 48, fontSize: 16 }} placeholder="Đơn vị" value={l.unit} onChange={e => setLine(i, { unit: e.target.value })} />
+                  {lines.length > 1 && <input className="input mono" inputMode="decimal" style={{ height: 48, fontSize: 17, textAlign: "right" }} placeholder={chk.auto === i ? `còn ${tlFmt(chk.rest)}` : isScale ? "tấn (không bắt buộc)" : "tấn"} value={l.qty} onChange={e => setLine(i, { qty: e.target.value.replace(/[^\d,.]/g, "").replace(".", ",").slice(0, 9) })} />}
+                </div>
+              </div>); })}
+            <button className="tl-sec" style={{ width: "100%" }} onClick={() => setLn([...lines, tlNewLine()])}>+ Thêm loại hàng khác trên chuyến này</button>
+            {lines.length > 1 && <div className="tl-muted" style={{ marginTop: 6, fontSize: 12 }}>{isScale ? "Cân xe chỉ ra tổng chuyến: khối lượng từng dòng không bắt buộc; nếu nhập thì tổng các dòng phải bằng số cân. " : "Nhập khối lượng từng dòng; để trống 1 dòng thì tự lấy phần còn lại. "}Tổng chuyến {tlFmt(st.qty)} {unit}.</div>}
+            {chk.err ? <div className="tl-tag warn" style={{ marginTop: 6, background: "#FEE2E2", color: "#B91C1C" }}>{chk.err}</div> : <div className="tl-tag" style={{ marginTop: 6 }}>{ddUnitsTxt(chk.out)}</div>}
+          </div>}
+          {cu && !linesOn && <div style={{ width: "100%", margin: "10px 0 4px" }}>
             <div className="tl-muted" style={{ marginBottom: 4 }}>Số {cu} của chuyến này <b style={{ color: "#DC2626" }}>*</b></div>
             <input className="input mono" inputMode="numeric" style={{ height: 54, fontSize: 24, fontWeight: 700, textAlign: "center", width: "100%" }} placeholder={`Nhập số ${cu}`} value={cv} onChange={e => setCntIn(e.target.value.replace(/\D/g, "").slice(0, 6))} />
             {orig && orig.cnt != null && <div className="tl-muted" style={{ marginTop: 4 }}>Trước: {ddCntFmt(orig.cnt)} {cu}</div>}
@@ -448,7 +500,7 @@ const TlPhone = ({ me, offline, onChange }) => {
             <div className="tl-chips">{["Nhập nhầm số", "Nhầm phương tiện", "Đo lại", "Ghi trùng"].map(x => <button key={x} className={st.reason === x ? "on" : ""} onClick={() => go("confirm", { ...st, reason: st.edit && st.reason === x ? null : x })}>{x}</button>)}</div>
           </div>
         )}
-        <button className="tl-main" disabled={(st.req && !st.reason) || needCnt} onClick={save}>{st.req ? "GỬI YÊU CẦU SỬA" : st.edit ? "LƯU THAY ĐỔI" : "XÁC NHẬN SẢN LƯỢNG"}{needCnt ? <small>Nhập số {cu}</small> : null}</button>
+        <button className="tl-main" disabled={(st.req && !st.reason) || needCnt} onClick={save}>{st.req ? "GỬI YÊU CẦU SỬA" : st.edit ? "LƯU THAY ĐỔI" : "XÁC NHẬN SẢN LƯỢNG"}{needCnt ? <small>{linesOn ? chk.err : `Nhập số ${cu}`}</small> : null}</button>
       </div>
     </>);
   }
@@ -630,7 +682,7 @@ const TlPhone = ({ me, offline, onChange }) => {
             <Stepper k="bay" l="Row" max={blk.rows} /><Stepper k="tier" l="Tier" max={YD_TIERS} />
           </div>
           <div className="tl-confirm" style={{ padding: 10 }}><div className="tl-muted">Vị trí</div><div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>{ydLocStr({ b: st.b, ...p }, mv || 1)}</div>
-            <div className="tl-muted">{ydKind(st.b)} · {occ ? `đang có ${tlContFmt(occ)}` : "ô trống"}{!mv && !occ && ydCheck(tlProbe(), st.b, p.bay, p.lane, p.tier) ? " · chỉ vừa cont 20'" : ""}{mv && ydLen(mv) === 2 ? ` · cont ${ydIs45(mv) ? "45" : "40"}' chiếm ô ${ydPad(p.bay)} + ${ydPad(p.bay + 1)}` : ""}</div>{why && <div className="tl-tag warn">{why}</div>}{warn.map((w, i) => <div key={i} className="tl-tag warn" style={{ background: "#FEF3C7", color: "#92400E" }}>⚠ {w}</div>)}</div>
+            <div className="tl-muted">{ydKind(st.b)} · {occ ? `đang có ${tlContFmt(occ)}` : "ô trống"}{!mv && !occ && ydCheck(tlProbe(), st.b, p.bay, p.lane, p.tier) ? " · chỉ vừa cont 20'" : ""}</div>{why && <div className="tl-tag warn">{why}</div>}{warn.map((w, i) => <div key={i} className="tl-tag warn" style={{ background: "#FEF3C7", color: "#92400E" }}>⚠ {w}</div>)}</div>
           {mv
             ? <button className="tl-main" disabled={!!why} onClick={() => { const w = tlContOwner(mv); if (w.other && !window.confirm(`${tlContFmt(mv.no)} thuộc ${w.job || "không job nào"}${w.cus ? ` (${w.cus})` : ""}, không phải job của lệnh này (${o.job}).\n\nVẫn đảo chuyển?`)) return; if (!ydConfirmWarn(mv, { b: st.b, ...p })) return; ydPlace(mv, { b: st.b, ...p }, me.id, w.other ? `Đảo chuyển (tally · lệnh ${o.id} của ${o.job})` : "Đảo chuyển (tally)"); onChange(); toast(`${tlContFmt(mv.no)} → ${mv.loc}`); go("yard", { order: o.id, tab: "move" }); }}>XÁC NHẬN ĐẢO CHUYỂN</button>
             : <button className="tl-main" disabled={!!occ} onClick={() => go("ycont", { ...st, ...p })}>TIẾP · CHỌN CONT</button>}
@@ -664,14 +716,15 @@ const TlPhone = ({ me, offline, onChange }) => {
         {[...recs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
           <div key={r.id} className="tl-rec">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa · từ {tlFmt(r.prev)}</span>}</div>
+              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{linesOn ? "" : cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa · từ {tlFmt(r.prev)}</span>}{!r.prev && r.edited && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa</span>}</div>
+              {linesOn && !r.cont && ddRecLines(r, job).length > 0 && <div style={{ fontSize: 12.5, color: "#334155", marginTop: 2 }}>{ddLinesTxt(ddRecLines(r, job), ddRecLines(r, job).length > 1)}</div>}
               <div className="tl-muted">{r.at.slice(-5)} · {ddPerson(r.by).name}{r.offline ? " · chưa đồng bộ" : ""}</div>
             </div>
             {r.status === "returned" ? <span className="tl-tag warn" style={{ margin: 0, background: "#FEE2E2", color: "#B91C1C" }}>VP trả lại</span>
               : r.status === "editReq" ? <span className="tl-tag warn" style={{ margin: 0 }}>Chờ duyệt sửa</span>
               : !mineR ? null
               : r.cont ? (isLast ? <button className="tl-link" onClick={() => undoCont(r)}>Huỷ</button> : null)
-              : ddRecEditable(r, me.id) ? <button className="tl-link" onClick={() => { setPad(String(r.qty).replace(".", ",")); go("pad", { order: o.id, plate: r.plate, edit: r.id }); }}>Sửa</button>
+              : ddRecEditable(r, me.id) ? <button className="tl-link" onClick={() => { setPad(String(r.qty).replace(".", ",")); setLn(null); go("pad", { order: o.id, plate: r.plate, edit: r.id }); }}>Sửa</button>
               : r.status === "ok" ? <span className="tl-muted" style={{ fontSize: 12 }}>VP đã duyệt</span> : null}
           </div>); })}
         <div className="tl-muted" style={{ padding: "10px 4px", fontSize: 12 }}>Bản ghi hàng rời của mình sửa được ngay khi văn phòng chưa duyệt — bản ghi có nhãn "Đã sửa", văn phòng xem được số cũ. Bản ghi cont: huỷ được lần gần nhất.</div>
