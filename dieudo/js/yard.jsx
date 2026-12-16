@@ -81,6 +81,8 @@ const ydReindex = () => {
   });
   return YD_IDX;
 };
+/* Cảng đích của cont: lấy theo danh sách cont của job (cột "Cảng đích ICD"), không có thì theo sổ cont */
+const ydDest = (c) => { const j = c.job && DD_JOBS.find(x => x.id === c.job); const jc = j && (j.conts || []).find(x => x.no === c.no); return (jc && jc.dest) || c.dest || ""; };
 const ydAt = (b, bay, lane, tier) => (YD_IDX || ydReindex()).get(`${b}|${bay}|${lane}|${tier}`);
 
 /* ---------- Quy tắc xếp bãi ----------
@@ -324,7 +326,7 @@ const DdYardMapScreen = ({ go }) => {
   const [q, setQ] = React.useState("");
   const [focus, setFocus] = React.useState(null);
   const [view, setView] = React.useState("");
-  const [f, setF] = React.useState({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "" });
+  const [f, setF] = React.useState({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "" });
   const [hist, setHist] = React.useState(null);   /* số cont đang xem lịch sử */
   const [moving, setMoving] = React.useState(null); /* { conts, done } — luân chuyển nhiều cont */
   const [multi, setMulti] = React.useState(false);   /* chọn nhiều cont trên sơ đồ (qua nhiều tầng / block) */
@@ -332,8 +334,8 @@ const DdYardMapScreen = ({ go }) => {
   ydReindex();
   const inYard = ydInYard();
   const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos);
-  const hlOn = f.line || f.customer || f.fe || f.kind || f.dwell || f.job;
-  const hlFn = hlOn ? (c) => (!f.line || c.line === f.line) && (!f.customer || c.customer === f.customer) && (!f.fe || c.fe === f.fe) && (!f.kind || (f.kind === "rf" ? c.type.includes("RF") : !c.type.includes("RF"))) && (!f.dwell || ddDwell(c.gateInAt) >= f.dwell) && (!f.job || c.job === f.job) : null;
+  const hlOn = f.line || f.customer || f.fe || f.kind || f.dwell || f.job || f.dest;
+  const hlFn = hlOn ? (c) => (!f.line || c.line === f.line) && (!f.customer || c.customer === f.customer) && (!f.fe || c.fe === f.fe) && (!f.kind || (f.kind === "rf" ? c.type.includes("RF") : !c.type.includes("RF"))) && (!f.dwell || ddDwell(c.gateInAt) >= f.dwell) && (!f.job || c.job === f.job) && (!f.dest || ydDest(c) === f.dest) : null;
   const stats = {}; YD_BLOCKS.forEach(b => stats[b.id] = { teu: 0, n: 0, hit: 0 });
   inYard.forEach(c => { const s = stats[c.pos.b]; if (!s) return; s.teu += ydTeu(c); s.n++; if (hlFn && hlFn(c)) s.hit++; });
   YD_BLOCKS.forEach(b => stats[b.id].pct = stats[b.id].teu / b.cap);
@@ -415,7 +417,8 @@ const DdYardMapScreen = ({ go }) => {
                 <select className="select" style={{ height: 30, fontSize: 12, width: 110 }} value={f.kind} onChange={e => setF(s => ({ ...s, kind: e.target.value }))}><option value="">Loại cont</option><option value="rf">Cont lạnh</option><option value="dry">Cont khô</option></select>
                 <select className="select" style={{ height: 30, fontSize: 12, width: 120 }} value={f.dwell} onChange={e => setF(s => ({ ...s, dwell: Number(e.target.value) }))}><option value={0}>Ngày lưu</option><option value={5}>≥ 5 ngày</option><option value={10}>≥ 10 ngày</option></select>
                 <select className="select" style={{ height: 30, fontSize: 12, width: 140 }} value={f.job} onChange={e => setF(s => ({ ...s, job: e.target.value }))}><option value="">Job</option>{jobs.map(j => <option key={j.id} value={j.id}>{j.id}</option>)}</select>
-                {hlOn && <button className="btn btn-sm ghost" onClick={() => setF({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "" })}>Bỏ lọc</button>}
+                <select className="select" style={{ height: 30, fontSize: 12, width: 130 }} value={f.dest} onChange={e => setF(s => ({ ...s, dest: e.target.value }))}><option value="">Cảng đích</option>{[...new Set(inYard.map(ydDest).filter(Boolean))].sort().map(d => <option key={d}>{d}</option>)}</select>
+                {hlOn && <button className="btn btn-sm ghost" onClick={() => setF({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "" })}>Bỏ lọc</button>}
                 {hlOn && <span style={{ fontSize: 12, fontWeight: 600 }}>{inYard.filter(hlFn).length} cont khớp</span>}
                 <button className="btn btn-sm" style={{ marginLeft: "auto" }} title="Excel: mỗi block 1 sheet (lưới hàng × cột theo tầng) + tổng hợp + danh sách cont" onClick={() => view ? exportMap(YD_BLOCKS.filter(b => b.yard === view).map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), YD_YARDS[view].zone) : exportMap(YD_BLOCKS.map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), "Toàn bãi")}><Icon name="download" size={13}/> Xuất sơ đồ {view ? YD_YARDS[view].zone : "toàn bãi"}</button>
               </div>
@@ -461,6 +464,7 @@ const DdYardMapScreen = ({ go }) => {
                     <span className="muted">Vị trí</span><b className="mono">{selC.loc || "Chờ xếp bãi"}</b>
                     <span className="muted">Loại · F/E</span><span>{selC.type} · {selC.fe === "F" ? "Hàng" : "Rỗng"}</span>
                     <span className="muted">Hãng tàu</span><span>{selC.line}</span>
+                    <span className="muted">Cảng đích</span><span style={{ fontWeight: ydDest(selC) ? 600 : undefined }}>{ydDest(selC) || "—"}</span>
                     <span className="muted">Khách hàng</span><span>{selC.customer ? ddCus(selC.customer).name : "—"}</span>
                     <span className="muted">Job</span><span className="mono">{selC.job || "—"}</span>
                     <span className="muted">Vào bãi</span><span>{selC.gateInAt || "—"} · {selC.via || ""}</span>
@@ -504,4 +508,4 @@ const DdYardMapScreen = ({ go }) => {
   );
 };
 
-Object.assign(window, { DdYardMapScreen, YD_BLOCKS, YD_RULES, ydReindex, ydLocStr, ydSuggest, ydInYard, ydRules, ydCheck, ydWarn, ydAudit, ydBayNo });
+Object.assign(window, { ydDest, DdYardMapScreen, YD_BLOCKS, YD_RULES, ydReindex, ydLocStr, ydSuggest, ydInYard, ydRules, ydCheck, ydWarn, ydAudit, ydBayNo });

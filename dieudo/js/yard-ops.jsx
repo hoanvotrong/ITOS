@@ -262,7 +262,7 @@ const DdYardMoveModal = ({ conts, onClose, onDone }) => {
 };
 
 /* =================== TAB DANH SÁCH CONT =================== */
-const YD_F0 = { q: "", st: "all", zone: "", block: "", line: "", customer: "", job: "", fe: "", size: "", kind: "", dwell: 0, sort: "loc" };
+const YD_F0 = { q: "", st: "all", zone: "", block: "", line: "", dest: "", customer: "", job: "", fe: "", size: "", kind: "", dwell: 0, sort: "loc" };
 const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
   const [f, setF] = React.useState(YD_F0);
   const [selSet, setSelSet] = React.useState(() => new Set());
@@ -273,7 +273,7 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
   const rows = all.filter(c => {
     if (f.st === "yard" && !c.pos) return false; if (f.st === "pending" && c.pos) return false; if (f.st === "lc" && !ydOpenLc(c.no)) return false;
     if (f.zone && (!c.pos || YD_BLK[c.pos.b].yard !== f.zone)) return false; if (f.block && (!c.pos || c.pos.b !== f.block)) return false;
-    if (f.line && c.line !== f.line) return false; if (f.customer && c.customer !== f.customer) return false; if (f.job && c.job !== f.job) return false;
+    if (f.line && c.line !== f.line) return false; if (f.dest && ydDest(c) !== f.dest) return false; if (f.customer && c.customer !== f.customer) return false; if (f.job && c.job !== f.job) return false;
     if (f.fe && c.fe !== f.fe) return false; if (f.size && ydSize(c) !== f.size) return false; if (f.kind && (f.kind === "rf") !== ydIsRf(c)) return false;
     if (f.dwell && ddDwell(c.gateInAt) < f.dwell) return false;
     if (qk) { const jc = ydJobCont(c); if (![c.no, jc.booking, c.seal || jc.seal].some(x => x && String(x).toUpperCase().replace(/[\s.-]/g, "").includes(qk))) return false; }
@@ -282,13 +282,14 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
     : (!!b.pos - !!a.pos) || (a.pos && b.pos ? a.pos.b.localeCompare(b.pos.b, "en", { numeric: true }) || a.pos.bay - b.pos.bay || a.pos.lane - b.pos.lane || a.pos.tier - b.pos.tier : 0));
   const lines = [...new Set(all.map(c => c.line).filter(Boolean))].sort();
   const cusIds = [...new Set(all.map(c => c.customer).filter(Boolean))];
+  const dests = [...new Set(all.map(ydDest).filter(Boolean))].sort();
   const jobIds = [...new Set(all.map(c => c.job).filter(Boolean))].sort();
   const blocksOfZone = YD_BLOCKS.filter(b => !f.zone || b.yard === f.zone).map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const selRows = rows.filter(c => selSet.has(c.no));
   const toggle = (no) => setSelSet(s => { const n = new Set(s); n.has(no) ? n.delete(no) : n.add(no); return n; });
   const canSel = (c) => ydCanMove() && !ydOpenLc(c.no);
   const allSel = rows.length > 0 && rows.filter(canSel).every(c => selSet.has(c.no));
-  const filterTxt = [f.st !== "all" && { yard: "trong bãi", pending: "chờ xếp bãi", lc: "đang có lệnh luân chuyển" }[f.st], f.zone && `khu ${f.zone}`, f.block && `block ${f.block}`, f.line && `hãng ${f.line}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.job && f.job, f.fe && ydFeTxt(f.fe), f.size && `${f.size}'`, f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.q && `tìm "${f.q}"`].filter(Boolean).join(" · ");
+  const filterTxt = [f.st !== "all" && { yard: "trong bãi", pending: "chờ xếp bãi", lc: "đang có lệnh luân chuyển" }[f.st], f.zone && `khu ${f.zone}`, f.block && `block ${f.block}`, f.line && `hãng ${f.line}`, f.dest && `đi ${f.dest}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.job && f.job, f.fe && ydFeTxt(f.fe), f.size && `${f.size}'`, f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.q && `tìm "${f.q}"`].filter(Boolean).join(" · ");
   const teu = rows.reduce((s, c) => s + ydTeu(c), 0);
   const S = { height: 30, fontSize: 12 };
   return (
@@ -299,6 +300,7 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
         <select className="select" style={{ ...S, width: 92 }} value={f.zone} onChange={set("zone")}><option value="">Khu</option>{Object.entries(YD_YARDS).map(([k, y]) => <option key={k} value={k}>{y.zone}</option>)}</select>
         <select className="select" style={{ ...S, width: 92 }} value={f.block} onChange={set("block")}><option value="">Block</option>{blocksOfZone.map(b => <option key={b}>{b}</option>)}</select>
         <select className="select" style={{ ...S, width: 110 }} value={f.line} onChange={set("line")}><option value="">Hãng tàu</option>{lines.map(l => <option key={l}>{l}</option>)}</select>
+        <select className="select" style={{ ...S, width: 120 }} value={f.dest} onChange={set("dest")}><option value="">Cảng đích</option>{dests.map(d => <option key={d}>{d}</option>)}</select>
         <select className="select" style={{ ...S, width: 140 }} value={f.customer} onChange={set("customer")}><option value="">Khách hàng</option>{cusIds.map(id => <option key={id} value={id}>{ddCusShort(id)}</option>)}</select>
         <select className="select" style={{ ...S, width: 140 }} value={f.job} onChange={set("job")}><option value="">Job</option>{jobIds.map(j => <option key={j}>{j}</option>)}</select>
         <select className="select" style={{ ...S, width: 84 }} value={f.fe} onChange={set("fe")}><option value="">F/E</option><option value="F">Hàng</option><option value="E">Rỗng</option></select>
@@ -318,14 +320,15 @@ const DdYardList = ({ onLocate, onHistory, onMove, flash }) => {
       <div className="tbl-wrap"><table className="tbl">
         <thead><tr>
           {ydCanMove() && <th style={{ width: 34 }}><input type="checkbox" checked={allSel} onChange={() => setSelSet(allSel ? new Set() : new Set(rows.filter(canSel).map(c => c.no)))} title="Chọn tất cả cont đang lọc" /></th>}
-          <th>Số cont</th><th style={{ width: 110 }}>Loại</th><th style={{ width: 90 }}>Hãng</th><th>Khách hàng · Job</th><th style={{ width: 150 }}>Booking · seal</th><th style={{ width: 120 }}>Vị trí</th><th style={{ width: 140 }}>Vào bãi</th><th style={{ width: 80 }}>Ngày lưu</th><th style={{ width: 120 }}></th></tr></thead>
+          <th>Số cont</th><th style={{ width: 110 }}>Loại</th><th style={{ width: 90 }}>Hãng</th><th style={{ width: 100 }}>Cảng đích</th><th>Khách hàng · Job</th><th style={{ width: 150 }}>Booking · seal</th><th style={{ width: 120 }}>Vị trí</th><th style={{ width: 140 }}>Vào bãi</th><th style={{ width: 80 }}>Ngày lưu</th><th style={{ width: 120 }}></th></tr></thead>
         <tbody>
-          {rows.length === 0 && <tr><td colSpan={10} className="muted" style={{ textAlign: "center", padding: 26 }}>Không có cont khớp bộ lọc</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={11} className="muted" style={{ textAlign: "center", padding: 26 }}>Không có cont khớp bộ lọc</td></tr>}
           {rows.slice(0, limit).map(c => { const jc = ydJobCont(c), lc = ydOpenLc(c.no), d = ddDwell(c.gateInAt); return (
             <tr key={c.no} style={{ background: selSet.has(c.no) ? "var(--st-info-bg, #EFF6FF)" : undefined }}>
               {ydCanMove() && <td><input type="checkbox" disabled={!canSel(c)} checked={selSet.has(c.no)} onChange={() => toggle(c.no)} title={lc ? `Đang trong lệnh ${lc.id}` : ""} /></td>}
               <td><button className="mono" style={{ fontWeight: 700, background: "none", border: 0, padding: 0, cursor: "pointer", color: "var(--brand-ink)" }} onClick={() => onHistory(c.no)}>{tlContFmt(c.no)}</button>{ydIsRf(c) && <span className="badge info" style={{ marginLeft: 6 }}>lạnh</span>}</td>
               <td style={{ fontSize: 12 }}>{c.type} · {ydFeTxt(c.fe)}</td><td style={{ fontSize: 12 }}>{c.line}</td>
+              <td style={{ fontSize: 12, fontWeight: 600 }}>{ydDest(c) || <span className="muted" style={{ fontWeight: 400 }}>—</span>}</td>
               <td style={{ fontSize: 12 }}>{c.customer ? ddCusShort(c.customer) : "—"}<div className="muted mono" style={{ fontSize: 11 }}>{c.job || ""}</div></td>
               <td style={{ fontSize: 11.5 }} className="mono">{jc.booking || "—"}<div className="muted">{c.seal || jc.seal || ""}</div></td>
               <td>{c.pos ? <b className="mono" style={{ fontSize: 12.5 }}>{c.loc}</b> : <span className="badge warning">Chờ xếp bãi</span>}{lc && <div style={{ fontSize: 11, color: "var(--st-warning)" }}>{lc.id} → {ydLcTarget(lc)}</div>}</td>
