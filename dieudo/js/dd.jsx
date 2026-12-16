@@ -107,12 +107,57 @@ const ddContGate = (c, j) => ddCDir(c, j) === "import" ? "in" : "out"; /* thru: 
 /* Cont đang chờ gate theo chiều g ("in" | "out") */
 const ddContWaits = (c, j, g) => { const d = ddCDir(c, j); return g === "in" ? (d === "import" || d === "thru") && !c.gin : (d === "thru" ? !!c.gin : d !== "import") && !c.gout; };
 const ddContDone = (c, j) => ddContGate(c, j) === "in" ? !!c.gin : !!c.gout;
+/* Tổng hợp cont của job theo MTY / FULL × 20' / 40' / 45' (số cont, TEU, đã làm). 20' = 1 TEU · 40', 45' = 2 TEU */
+const ddContSize = (c) => { const t = String(c.type || c.iso || "").toUpperCase(); return t.startsWith("45") || t.startsWith("L") ? "45" : t.startsWith("4") ? "40" : t.startsWith("2") ? "20" : null; };
+const ddContSum = (j) => {
+  const cs = (j.conts || []).filter(c => !c.closedAs), teu = (sz) => sz === "20" ? 1 : sz ? 2 : 0;
+  const grp = (fe) => { const rows = ["20", "40", "45"].map(sz => { const g = cs.filter(c => (c.fe || null) === fe && ddContSize(c) === sz); return { sz, n: g.length, teu: g.length * teu(sz), done: g.filter(c => ddContDone(c, j)).length }; });
+    const odd = cs.filter(c => (c.fe || null) === fe && !ddContSize(c));
+    if (odd.length) rows.push({ sz: "?", n: odd.length, teu: 0, done: odd.filter(c => ddContDone(c, j)).length });
+    return { rows, n: rows.reduce((s, r) => s + r.n, 0), teu: rows.reduce((s, r) => s + r.teu, 0), done: rows.reduce((s, r) => s + r.done, 0) }; };
+  const E = grp("E"), F = grp("F"), U = grp(null);
+  return { E, F, U, n: E.n + F.n + U.n, teu: E.teu + F.teu + U.teu, done: E.done + F.done + U.done };
+};
+const DdContSum = ({ j, tally }) => {
+  const s = ddContSum(j); if (!s.n) return null;
+  const fs = tally ? 14 : 12.5, td = { padding: tally ? "5px 8px" : "4px 10px", textAlign: "right", fontFamily: "var(--font-mono, monospace)" }, th = { ...td, fontFamily: "inherit", fontWeight: 600, color: "#64748B", fontSize: fs - 1.5 };
+  const Grp = ({ l, g }) => !g.n && l === "Chưa rõ F/E" ? null : (<>
+    <tr style={{ background: tally ? "#F1F5F9" : "var(--bg-sunken)" }}><td colSpan={4} style={{ padding: tally ? "6px 8px" : "5px 10px", fontWeight: 700 }}>{l}</td></tr>
+    {g.rows.map(r => <tr key={r.sz} style={{ opacity: r.n ? 1 : .5 }}><td style={{ padding: td.padding, paddingLeft: 20 }}>{r.sz === "?" ? "Chưa rõ cỡ" : r.sz + "'"}</td><td style={td}>{r.n}</td><td style={td}>{r.teu}</td><td style={td}>{r.done}</td></tr>)}
+    <tr><td style={{ padding: td.padding, paddingLeft: 20, color: "#64748B" }}>Cộng {l}</td><td style={{ ...td, fontWeight: 700 }}>{g.n}</td><td style={{ ...td, fontWeight: 700 }}>{g.teu}</td><td style={{ ...td, fontWeight: 700 }}>{g.done}</td></tr>
+  </>);
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: fs }}>
+      <thead><tr style={{ borderBottom: "1px solid #E2E8F0" }}><th style={{ ...th, textAlign: "left" }}></th><th style={th}>Số cont</th><th style={th}>TEU</th><th style={th}>Đã làm</th></tr></thead>
+      <tbody>
+        <Grp l="MTY (rỗng)" g={s.E} />
+        <Grp l="FULL (hàng)" g={s.F} />
+        <Grp l="Chưa rõ F/E" g={s.U} />
+        <tr style={{ borderTop: "2px solid #0F172A" }}><td style={{ padding: td.padding, fontWeight: 800 }}>Tổng</td><td style={{ ...td, fontWeight: 800 }}>{s.n}</td><td style={{ ...td, fontWeight: 800 }}>{s.teu}</td><td style={{ ...td, fontWeight: 800 }}>{s.done}</td></tr>
+      </tbody>
+    </table>);
+};
 const ddDirCount = (j) => { const m = {}; (j.conts || []).forEach(c => { const d = ddCDir(c, j); m[d] = (m[d] || 0) + 1; }); return m; };
 const ddDirLabel = (j) => { const m = ddDirCount(j); const ks = Object.keys(m); if (ks.length <= 1) return DD_CONT_DIR[ks[0] || j.contDir]; return "Hỗn hợp: " + ["import", "thru", "direct", "export"].filter(k => m[k]).map(k => `${m[k]} ${DD_DIR_SHORT[k]}`).join(" · "); };
 /* Hãng tàu (v2.5) — danh mục dùng chung với lệnh hãng tàu */
 /* Hãng tàu (dd_catalog, kind = line) — hãng mới nhập trong job tự thêm vào danh mục */
 const DD_LINES = DD_BOOT.catalog.line;
-const DD_LINE_CODE = { MAEU: "Maersk", MSK: "Maersk", MAERSK: "Maersk", ONE: "ONE", CMA: "CMA CGM", CMDU: "CMA CGM", MSC: "MSC", MSCU: "MSC", COSCO: "COSCO", COS: "COSCO", EMC: "Evergreen", EVERGREEN: "Evergreen", WHL: "Wan Hai", "WAN HAI": "Wan Hai", YML: "Yang Ming", "YANG MING": "Yang Ming", HLC: "Hapag-Lloyd", HAPAG: "Hapag-Lloyd", TSL: "TS Lines", HDM: "HMM", HMM: "HMM", HDMU: "HMM", HYUNDAI: "HMM", OOCL: "OOCL", OOLU: "OOCL", ZIM: "ZIM", ZIMU: "ZIM", PIL: "PIL", PCIU: "PIL", SITC: "SITC", SITU: "SITC", KMTC: "KMTC", KMTU: "KMTC" };
+/* Hãng tàu: tên chuẩn + mã viết tắt (mã 3 chữ đứng đầu = mã hiển thị gợi ý). Gõ / dán mã khi tạo job → tự đổi ra tên hãng. */
+const DD_LINE_ABBR = [
+  ["Maersk", ["MSK", "MAE", "MAEU", "MAERSK"]], ["MSC", ["MSC", "MSCU"]], ["CMA CGM", ["CMA", "CMDU", "CMACGM"]], ["COSCO", ["COS", "COSU", "COSCO"]],
+  ["Evergreen", ["EMC", "EGL", "EGLV", "EVERGREEN"]], ["Hapag-Lloyd", ["HLC", "HPL", "HLCU", "HAPAG"]], ["ONE", ["ONE", "ONEY"]], ["Yang Ming", ["YML", "YMLU", "YANG MING"]],
+  ["Wan Hai", ["WHL", "WHLC", "WAN HAI"]], ["HMM", ["HMM", "HDM", "HDMU", "HYUNDAI"]], ["ZIM", ["ZIM", "ZIMU"]], ["PIL", ["PIL", "PCIU"]],
+  ["SITC", ["SIT", "SITC", "SITU"]], ["KMTC", ["KMT", "KMTC", "KMTU"]], ["OOCL", ["OOL", "OOCL", "OOLU"]], ["TS Lines", ["TSL", "TSLU"]],
+  ["Interasia", ["IAL", "IAAU"]], ["Gold Star Line", ["GSL", "GOSU"]], ["Sinokor", ["SKR", "SNK", "SKLU"]], ["Heung-A", ["HAS", "HASU"]],
+  ["RCL", ["RCL", "REGU"]], ["CNC Line", ["CNC", "CHENG LIE"]], ["Emirates Shipping", ["ESL", "ESPU"]], ["ANL", ["ANL", "ANNU"]], ["APL", ["APL", "APLU"]],
+  ["Namsung", ["NSS", "NSRU"]], ["Dongjin", ["DJS", "DJSU"]], ["SM Line", ["SML", "SMLM"]], ["Samudera", ["SMD", "SIKU"]], ["X-Press Feeders", ["XPF", "XPRESS"]],
+  ["Gemadept", ["GMD"]], ["Hải An", ["HAL", "HAIAN"]], ["Vinafco", ["VFC"]], ["VIMC Lines", ["VML", "VIMC"]], ["Biển Đông", ["BDS"]],
+];
+const DD_LINE_CODE = Object.fromEntries(DD_LINE_ABBR.flatMap(([n, cs]) => cs.map(c => [c, n])));
+const DD_LINE_SHORT = Object.fromEntries(DD_LINE_ABBR.map(([n, cs]) => [n, cs[0]]));
+/* Ô nhập hãng: gõ đúng mã viết tắt (MSK, EMC…) → đổi ra tên hãng khi rời ô */
+const ddLineNorm = (v) => { const t = String(v || "").trim(); return DD_LINE_CODE[t.toUpperCase()] || t; };
+const ddLineOpts = () => [...new Set([...DD_LINES, ...DD_LINE_ABBR.map(x => x[0])])];
 const ddLineFrom = (line) => { const U = line.toUpperCase(); const full = DD_LINES.find(n => U.includes(n.toUpperCase())); if (full) return full; const tk = U.split(/[\s,;\t]+/).find(t => DD_LINE_CODE[t]); return tk ? DD_LINE_CODE[tk] : null; };
 const ddDirToken = (t) => ({ XT: "direct", "XUẤT THẲNG": "direct", "XUAT THANG": "direct", XB: "export", "XUẤT BÃI": "export", NB: "import", "NHẬP BÃI": "import", "LƯU BÃI": "import", "NHẬP LƯU BÃI": "import", NX: "thru", "NHẬP XUẤT": "thru", "NHAP XUAT": "thru", "NHẬP RỒI XUẤT": "thru" })[t] || null;
 /* Danh sách cont theo mẫu KHTH: STT · Mã Container · Mã ISO · Loại Cont · Hiện trạng · Khối lượng · Cảng đích ICD · Hãng Conts · Số seal · Thời gian · Số xe · Ghi chú */
@@ -587,7 +632,7 @@ const DdJobNewScreen = ({ go }) => {
                             </div>; })()}
                           </React.Fragment>); })}</div>
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 10, alignItems: "end" }}>
-                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Hãng tàu {g.dir === "import" || g.dir === "thru" ? <span className="req">*</span> : <span className="opt" style={{ fontSize: 11 }}>(không bắt buộc)</span>}</div><input className="input" list="dd-lines" style={{ height: 32, width: "100%" }} value={g.line || ""} onChange={e => setG(i, { line: e.target.value })} placeholder="Chọn hoặc gõ hãng" /></div>
+                    <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Hãng tàu {g.dir === "import" || g.dir === "thru" ? <span className="req">*</span> : <span className="opt" style={{ fontSize: 11 }}>(không bắt buộc)</span>}</div><input className="input" list="dd-lines" style={{ height: 32, width: "100%" }} value={g.line || ""} onChange={e => setG(i, { line: e.target.value })} onBlur={e => { const n = ddLineNorm(e.target.value); if (n !== e.target.value) setG(i, { line: n }); }} placeholder="Chọn hoặc gõ mã hãng (VD: MSK, EMC)" /></div>
                     <div><div style={{ fontSize: 12, fontWeight: 600, marginBottom: 3 }}>Cảng đích {g.dir !== "import" && g.dir !== "thru" ? <span className="req">*</span> : <span className="opt" style={{ fontSize: 11 }}>(bổ sung sau được)</span>}</div><input className="input" style={{ height: 32, width: "100%" }} value={g.dest || ""} onChange={e => setG(i, { dest: e.target.value })} placeholder="VD: DNP" /></div>
                   </div>
                   <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>Áp cho cả danh sách; cột hãng / cảng trong file sẽ ghi đè.</div>
@@ -595,7 +640,7 @@ const DdJobNewScreen = ({ go }) => {
                         </div>
                       </div>
                     </div>); })}
-                  <datalist id="dd-lines">{DD_LINES.map(l => <option key={l} value={l} />)}</datalist>
+                  <datalist id="dd-lines">{ddLineOpts().map(l => <option key={l} value={l}>{DD_LINE_SHORT[l] ? `${DD_LINE_SHORT[l]} · ${l}` : l}</option>)}</datalist>
                   {freeDirs.length > 0 && <button className="btn btn-sm" onClick={() => setF(s => ({ ...s, groups: [...s.groups, { dir: freeDirs[0], text: "", exp: 0, line: "", dest: "" }] }))}><Icon name="plus" size={12}/> Thêm danh sách cho hướng khác</button>}
                   <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                     <button className="btn btn-sm" onClick={() => ddContTemplate().then(() => flash("Đã tải Mau_danh_sach_cont.xlsx")).catch(e => flash(e.message))}><Icon name="download" size={12}/> Tải file mẫu</button>
@@ -611,7 +656,7 @@ const DdJobNewScreen = ({ go }) => {
                       <table className="tbl"><thead><tr><th>Số cont</th><th>ISO · loại</th><th>Hiện trạng</th><th style={{ textAlign: "right" }}>KL (t)</th><th>Cảng đích</th><th>Hãng tàu</th><th>Số seal</th><th>Tình trạng</th><th>Booking</th><th>Hướng</th><th>Kiểm tra</th></tr></thead>
                         <tbody>{parsed.map((c, i) => <tr key={i}><td className="mono" style={{ fontSize: 12 }}>{c.no || "—"}</td><td style={{ fontSize: 12 }}>{c.iso && c.iso !== c.type ? <span className="muted">{c.iso} · </span> : ""}<select className="select" style={{ height: 26, fontSize: 11.5, width: 78 }} value={c.type} onChange={e => setF(s => ({ ...s, types: { ...(s.types || {}), [c.no]: e.target.value } }))}>{[...new Set([...DD_CONT_TYPES, c.type])].map(t => <option key={t} value={t}>{t}</option>)}</select></td><td style={{ fontSize: 12 }}>{c.fe === "E" ? "MTY · rỗng" : "FCL · có hàng"}</td><td className="mono" style={{ fontSize: 12, textAlign: "right" }}>{c.wt ?? "—"}</td><td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 72, borderColor: c.noDest ? "var(--st-danger)" : undefined }} value={c.dest || ""} placeholder={c.dir === "import" ? "—" : c.dir === "thru" ? "thêm sau" : "bắt buộc"} onChange={e => setF(s => ({ ...s, dests: { ...(s.dests || {}), [c.no]: e.target.value.toUpperCase() } }))} /></td>
 
-                          <td><input className="input" list="dd-lines" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noLine ? "var(--st-danger)" : undefined }} value={c.line || ""} placeholder={c.dir === "import" || c.dir === "thru" ? "bắt buộc" : "—"} onChange={e => setF(s => ({ ...s, lines: { ...(s.lines || {}), [c.no]: e.target.value } }))} /></td>
+                          <td><input className="input" list="dd-lines" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noLine ? "var(--st-danger)" : undefined }} value={c.line || ""} placeholder={c.dir === "import" || c.dir === "thru" ? "bắt buộc" : "—"} onChange={e => setF(s => ({ ...s, lines: { ...(s.lines || {}), [c.no]: e.target.value } }))} onBlur={e => { const n = ddLineNorm(e.target.value); if (n !== e.target.value) setF(s => ({ ...s, lines: { ...(s.lines || {}), [c.no]: n } })); }} /></td>
                           <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 110, borderColor: c.noSeal ? "var(--st-warning)" : undefined }} value={c.seal || ""} placeholder={c.fe === "F" ? "cont FCL cần seal" : "—"} onChange={e => setF(s => ({ ...s, seals: { ...(s.seals || {}), [c.no]: e.target.value } }))} /></td>
                           <td><input className="input" style={{ height: 26, fontSize: 11.5, width: 110 }} value={c.cond || ""} placeholder="VD: Tốt" onChange={e => setF(s => ({ ...s, conds: { ...(s.conds || {}), [c.no]: e.target.value } }))} /></td>
                           <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 120 }} value={c.booking || ""} placeholder="—" onChange={e => setF(s => ({ ...s, bookings: { ...(s.bookings || {}), [c.no]: e.target.value.toUpperCase().replace(/\s+/g, "") } }))} /></td>
@@ -881,6 +926,7 @@ const DdJobDetailScreen = ({ go, ctx }) => {
             <div className="card" style={{ marginBottom: 18 }}>
               <div className="card-head"><div><h3>Danh sách container</h3><div className="sub">Nhập: xong khi gate in · xuất: xong khi gate out · KHTH đổi được hướng cont chưa gate</div></div></div>
               <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap" }}>{ddDirProgress(j).map(x => <div key={x.k} style={{ flex: "1 1 180px", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><b>{DD_CONT_DIR[x.k]}</b><span className="mono">{x.done}/{x.total}</span></div><div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6, overflow: "hidden" }}><div style={{ width: `${x.total ? Math.round(x.done / x.total * 100) : 0}%`, height: "100%", background: "var(--brand-ink)" }}></div></div>{x.inn != null && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Đã nhập bãi {x.inn}/{x.total} · đã xuất {x.done}/{x.total}</div>}{x.exp > x.n && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>còn thiếu {x.exp - x.n} cont trong danh sách</div>}</div>)}</div>
+              <div style={{ padding: "0 16px 12px", maxWidth: 520 }}><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Tổng hợp theo hiện trạng · cỡ cont (20' = 1 TEU · 40', 45' = 2 TEU · đã làm = đã gate theo hướng)</div><DdContSum j={j} /></div>
               <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: "auto" }}><table className="tbl">
                 <thead><tr><th>Số cont</th><th style={{ width: 80 }}>Loại</th><th style={{ width: 54 }}>F/E</th><th style={{ width: 74 }}>Cảng đích</th><th style={{ width: 146 }}>Hướng</th><th>Xe</th><th style={{ width: 96 }}>Gate · tally</th><th style={{ width: 104 }}>Trạng thái</th></tr></thead>
                 <tbody>{j.conts.map(c => (

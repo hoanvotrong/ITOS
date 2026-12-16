@@ -69,6 +69,8 @@ const tlSim = (lo, hi) => Math.round((lo + Math.random() * (hi - lo)) * 100) / 1
 const tlNeedApprove = (job) => true; /* pilot (12/11): mọi dịch vụ — sản lượng gửi văn phòng duyệt khi kết ca */
 /* Trạng thái bản ghi: "shift" = đang trong ca (chưa gửi duyệt) → kết ca → "pending" (Chờ duyệt) → văn phòng duyệt "ok" */
 const ddRecOpenStatus = (o) => o && o.status === "done" ? "pending" : "shift";
+/* Tally tự sửa bản ghi hàng rời của mình khi văn phòng chưa duyệt (chốt 17/12) — không qua duyệt, ghi lịch sử + nhãn "Đã sửa" */
+const ddRecEditable = (r, me) => !r.cont && r.by === me && ["shift", "pending", "returned"].includes(r.status);
 
 /* ============ ĐIỆN THOẠI ============ */
 const TlPhone = ({ me, offline, onChange }) => {
@@ -275,6 +277,10 @@ const TlPhone = ({ me, offline, onChange }) => {
               : <button className="tl-link" onClick={() => { setPad(String(last.qty).replace(".", ",")); go("pad", { order: o.id, plate: last.plate, edit: last.id }); }}>Sửa</button>)}
           </div>
         )}
+        {job.kind === "cont" && (job.conts || []).length > 0 && <div className="tl-confirm" style={{ textAlign: "left", padding: 10, marginBottom: 10 }}>
+          <div className="tl-muted" style={{ marginBottom: 4 }}>Tổng hợp cont của job {job.id}</div>
+          <DdContSum j={job} tally />
+        </div>}
         <div className="tl-info">
           <div><span>{job.kind === "cont" ? "Hướng" : "Hàng"}</span><b>{job.kind === "cont" ? ddDirLabel(job) : `${job.cargo} · ${unit}`}</b></div>
           {job.kind !== "cont" && <div><span>Ghi nhận</span><b>{DD_MEASURE[ddMeasure(job)]}</b></div>}
@@ -348,7 +354,7 @@ const TlPhone = ({ me, offline, onChange }) => {
     const v = Number(pad.replace(",", ".")) || 0;
     const veh = ddVeh(st.plate);
     body = (<>
-      <Bar title={st.edit ? "Sửa bản ghi gần nhất" : st.req ? "Xin sửa bản ghi" : "Bước 2/3 · Nhập khối lượng"} back={() => go(st.edit || st.req ? "order" : "veh", { order: o.id })} />
+      <Bar title={st.edit ? "Sửa bản ghi" : st.req ? "Xin sửa bản ghi" : "Bước 2/3 · Nhập khối lượng"} back={() => go(st.edit || st.req ? "order" : "veh", { order: o.id })} />
       <Ctx />
       <div className="tl-padwrap">
         <div className="tl-padtype"><span className="tl-plate" style={{ fontSize: 14 }}>{st.plate}</span> · {veh.type}</div>
@@ -396,11 +402,13 @@ const TlPhone = ({ me, offline, onChange }) => {
     const save = () => {
       if (st.edit) {
         job.actual = Math.round((job.actual - target.qty + st.qty) * 1000) / 1000;
-        target.hist = [...(target.hist || []), { at: `${ddNow()}`, by: me.id, from: target.qty, to: st.qty, kind: "Tally sửa bản ghi gần nhất" }];
-        ddJobLog(job, `${o.id} · sửa bản ghi ${target.plate || ""}: ${tlFmt(target.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}`, me.id);
+        const cntCh = cu && cnt !== (target.cnt ?? null);
+        target.hist = [...(target.hist || []), { at: `${ddNow()}`, by: me.id, from: target.qty, to: st.qty, kind: "Tally tự sửa", ...(cntCh ? { cntFrom: target.cnt ?? null, cntTo: cnt } : {}), ...(st.reason ? { reason: st.reason } : {}) }];
+        ddJobLog(job, `${o.id} · tally sửa bản ghi ${target.plate || ""}: ${tlFmt(target.qty, unit)} → ${tlFmt(st.qty, unit)} ${unit}${st.reason ? ` · lý do: ${st.reason}` : ""}`, me.id);
+        if (target.status === "returned") target.status = ddRecOpenStatus(DD_ORDERS.find(x => x.id === target.order) || o);
         if (cu && cnt !== (target.cnt ?? null)) { ddJobLog(job, `${o.id} · sửa số ${cu} ${target.plate || ""}: ${target.cnt != null ? ddCntFmt(target.cnt) : "—"} → ${ddCntFmt(cnt)}`, me.id); target.cntPrev = target.cnt ?? null; target.cnt = cnt; }
         target.prev = target.qty; target.qty = st.qty; target.edited = true; if (st.abnormal) target.abnormal = true;
-        setCntIn(null); onChange(); toast("Đã sửa bản ghi gần nhất"); go("order", { order: o.id });
+        setCntIn(null); onChange(); toast("Đã sửa bản ghi · văn phòng thấy nhãn Đã sửa"); go("order", { order: o.id });
       } else if (st.req) {
         const r = DD_RECORDS.find(x => x.id === st.req);
         DD_EDIT_REQS.unshift({ id: ddNewId("YC"), record: r.id, order: o.id, job: job.id, by: me.id, at: `${ddNow()}`, from: r.qty, to: st.qty, ...(cu && cnt !== (orig.cnt ?? null) ? { cntFrom: orig.cnt ?? null, cntTo: cnt } : {}), reason: st.reason, status: "pending" });
@@ -425,7 +433,7 @@ const TlPhone = ({ me, offline, onChange }) => {
           {st.w1 && <div className="tl-muted">Lần 1 {tlFmt(st.w1)} − lần 2 {tlFmt(st.w2)} tấn</div>}
           {!st.edit && !st.req && <div className="tl-tag" style={{ background: st.src === "auto" ? "#DCFCE7" : undefined }}>{st.src === "auto" ? "Số tự động từ cân" : { scale: "Cân xe qua cầu cân", bill: `Theo bill nhà máy · số bill ${st.billNo || "—"}`, hook: "Cân treo · nhập theo số cân", count: "Đếm", manual: "Nhập tay" }[st.meth || ddMeasure(job)]}</div>}
           {st.abnormal && <div className="tl-tag warn">Bất thường · đã xác nhận lại</div>}
-          {!st.req && <div className="tl-tag">Sản lượng gửi văn phòng duyệt khi kết ca</div>}
+          {!st.req && <div className="tl-tag">{st.edit ? "Sửa có hiệu lực ngay · văn phòng thấy nhãn Đã sửa" : "Sản lượng gửi văn phòng duyệt khi kết ca"}</div>}
         </div>
         <div className="tl-info">
           <div><span>Hàng</span><b>{job.cargo}</b></div>
@@ -434,10 +442,10 @@ const TlPhone = ({ me, offline, onChange }) => {
           <div><span>Tally</span><b>{me.name}</b></div>
           {offline && <div><span>Mạng</span><b style={{ color: "#B45309" }}>Mất kết nối — lưu trên máy</b></div>}
         </div>
-        {st.req && (
+        {(st.req || st.edit) && (
           <div style={{ margin: "4px 0 12px" }}>
-            <div className="tl-muted" style={{ marginBottom: 6 }}>Lý do sửa</div>
-            <div className="tl-chips">{["Nhập nhầm số", "Nhầm phương tiện", "Đo lại", "Ghi trùng"].map(x => <button key={x} className={st.reason === x ? "on" : ""} onClick={() => go("confirm", { ...st, reason: x })}>{x}</button>)}</div>
+            <div className="tl-muted" style={{ marginBottom: 6 }}>Lý do sửa{st.edit ? " (không bắt buộc)" : ""}</div>
+            <div className="tl-chips">{["Nhập nhầm số", "Nhầm phương tiện", "Đo lại", "Ghi trùng"].map(x => <button key={x} className={st.reason === x ? "on" : ""} onClick={() => go("confirm", { ...st, reason: st.edit && st.reason === x ? null : x })}>{x}</button>)}</div>
           </div>
         )}
         <button className="tl-main" disabled={(st.req && !st.reason) || needCnt} onClick={save}>{st.req ? "GỬI YÊU CẦU SỬA" : st.edit ? "LƯU THAY ĐỔI" : "XÁC NHẬN SẢN LƯỢNG"}{needCnt ? <small>Nhập số {cu}</small> : null}</button>
@@ -574,7 +582,7 @@ const TlPhone = ({ me, offline, onChange }) => {
       </div>
       <div className="tl-scroll">
         {st.tab === "lc" ? (<>
-          <div className="tl-note">Lệnh luân chuyển do văn phòng tạo. Chuyển cont xong bấm <b>Đã chuyển</b> — cont tầng trên làm trước.</div>
+          <div className="tl-note">Lệnh luân chuyển do văn phòng tạo. Chuyển cont xong bấm <b>Đã chuyển</b> — cont tier trên làm trước.</div>
           {DD_YARD_MOVES.filter(l => l.status === "open").length === 0 && <div className="tl-empty">Không có lệnh luân chuyển đang mở</div>}
           {DD_YARD_MOVES.filter(l => l.status === "open").map(lc => (
             <div key={lc.id} style={{ marginBottom: 14 }}>
@@ -593,8 +601,8 @@ const TlPhone = ({ me, offline, onChange }) => {
         </>) : (<>
           <div className="tl-search"><span>🔍</span><input className="tl-qin" inputMode="search" autoCapitalize="characters" autoComplete="off" placeholder="Số cont cần đảo chuyển" value={yq} onChange={e => setYq(e.target.value.toUpperCase())} />{yq && <button onClick={() => setYq("")}>✕</button>}</div>
           {tlPlateKey(yq).length < 3 ? <div className="tl-empty">Gõ ít nhất 3 ký tự của số cont</div> : placed.slice(0, 10).map(c => { const top = YDOK ? ydBlocked(c) : null; return (
-            <button key={c.no} className="tl-choice" disabled={!!top} style={{ opacity: top ? .55 : 1, ...tlOwnerCard(c) }} onClick={() => go("ypos", { order: o.id, mode: "move", cont: c.no, b: null })}>
-              <span style={{ textAlign: "left", minWidth: 0 }}><b className="mono">{tlContFmt(c.no)}</b>{tlOwnerLine(c)}</span><span className="tl-muted" style={{ textAlign: "right" }}><b style={{ color: "#0E7490" }}>{c.loc}</b>{top ? <><br/>bị đè bởi {tlContFmt(top)}</> : null}</span>
+            <button key={c.no} className="tl-choice" disabled={!!top || !!c.lock} style={{ opacity: top || c.lock ? .55 : 1, ...tlOwnerCard(c) }} onClick={() => go("ypos", { order: o.id, mode: "move", cont: c.no, b: null })}>
+              <span style={{ textAlign: "left", minWidth: 0 }}><b className="mono">{tlContFmt(c.no)}</b>{tlOwnerLine(c)}</span><span className="tl-muted" style={{ textAlign: "right" }}><b style={{ color: "#0E7490" }}>{c.loc}</b>{c.lock ? <><br/><b style={{ color: "#B91C1C" }}>🔒 Đang khoá</b></> : top ? <><br/>bị đè bởi {tlContFmt(top)}</> : null}</span>
             </button>); })}
         </>)}
       </div>
@@ -605,21 +613,21 @@ const TlPhone = ({ me, offline, onChange }) => {
     const zones = ["A", "B", "C", "D", "E"];
     const z = st.z || (mv ? mv.pos.b[0] : "C");
     const blk = st.b && YD_BLK[st.b];
-    const p = { bay: st.bay || 1, lane: st.lane || 1, tier: st.tier || 1 };
+    const p = { bay: st.bay || 1, lane: 1, tier: st.tier || 1 };
     const occ = blk && ydAt(st.b, p.bay, p.lane, p.tier);
     const why = mv && blk ? ydCheck(mv, st.b, p.bay, p.lane, p.tier) : null;
     const warn = mv && blk && !why ? ydWarn(mv, st.b, p.bay, p.lane, p.tier) : [];
     const step = (k, d, max) => go("ypos", { ...st, ...p, [k]: Math.min(max, Math.max(1, p[k] + d)) });
     const Stepper = ({ k, l, max }) => <div style={{ textAlign: "center" }}><div className="tl-muted">{l}</div><div style={{ display: "flex", alignItems: "center", gap: 3, justifyContent: "center" }}><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, -1, max)}>−</button><b style={{ fontSize: 20, minWidth: 24 }}>{k === "bay" ? ydPad(ydBayNo(p.bay)) : p[k]}</b><button className="tl-sec" style={{ width: 32, height: 38, padding: 0, minWidth: 0 }} onClick={() => step(k, 1, max)}>+</button></div></div>;
     body = (<>
-      <Bar title={mv ? `Đảo chuyển ${tlContFmt(mv.no)}` : "Hạ bãi · Bước 1/2 · Vị trí"} sub={mv ? `Đang ở ${mv.loc} · ${mv.job || "không job"}${tlContOwner(mv).other ? " · KHÁC JOB" : ""}` : "Chọn khu → block → hàng / cột / tầng"} back={() => go("yard", { order: o.id, tab: mv ? "move" : "place" })} />
+      <Bar title={mv ? `Đảo chuyển ${tlContFmt(mv.no)}` : "Hạ bãi · Bước 1/2 · Vị trí"} sub={mv ? `Đang ở ${mv.loc} · ${mv.job || "không job"}${tlContOwner(mv).other ? " · KHÁC JOB" : ""}` : "Chọn khu → line → row / tier"} back={() => go("yard", { order: o.id, tab: mv ? "move" : "place" })} />
       <div className="tl-scroll">
         <div className="tl-chips">{zones.map(k => <button key={k} className={z === k ? "on" : ""} onClick={() => go("ypos", { ...st, z: k, b: null })}>Khu {k}</button>)}</div>
         <div className="tl-chips" style={{ marginTop: 8 }}>{YD_BLOCKS.filter(b => b.yard === z).map(b => <button key={b.id} className={st.b === b.id ? "on" : ""} onClick={() => { const f = ydFirstFree(mv || tlProbe(b.id), b.id) || { bay: 1, lane: 1, tier: 1 }; go("ypos", { ...st, z, b: b.id, bay: f.bay, lane: f.lane, tier: f.tier }); }}>{b.id}</button>)}</div>
-        {st.b && <div className="tl-muted" style={{ marginTop: 6, fontSize: 12 }}>Đã nhảy tới ô trống đầu tiên của {st.b}; chỉnh hàng / cột / tầng nếu cần.</div>}
+        {st.b && <div className="tl-muted" style={{ marginTop: 6, fontSize: 12 }}>Đã nhảy tới ô trống đầu tiên của {st.b}; chỉnh row / tier nếu cần.</div>}
         {blk && (<>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, margin: "14px 0 8px" }}>
-            <Stepper k="bay" l="Hàng" max={blk.rows} /><Stepper k="lane" l="Cột" max={YD_LANES} /><Stepper k="tier" l="Tầng" max={YD_TIERS} />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, margin: "14px 0 8px" }}>
+            <Stepper k="bay" l="Row" max={blk.rows} /><Stepper k="tier" l="Tier" max={YD_TIERS} />
           </div>
           <div className="tl-confirm" style={{ padding: 10 }}><div className="tl-muted">Vị trí</div><div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>{ydLocStr({ b: st.b, ...p }, mv || 1)}</div>
             <div className="tl-muted">{ydKind(st.b)} · {occ ? `đang có ${tlContFmt(occ)}` : "ô trống"}{!mv && !occ && ydCheck(tlProbe(), st.b, p.bay, p.lane, p.tier) ? " · chỉ vừa cont 20'" : ""}{mv && ydLen(mv) === 2 ? ` · cont ${ydIs45(mv) ? "45" : "40"}' chiếm ô ${ydPad(p.bay)} + ${ydPad(p.bay + 1)}` : ""}</div>{why && <div className="tl-tag warn">{why}</div>}{warn.map((w, i) => <div key={i} className="tl-tag warn" style={{ background: "#FEF3C7", color: "#92400E" }}>⚠ {w}</div>)}</div>
@@ -631,7 +639,7 @@ const TlPhone = ({ me, offline, onChange }) => {
     </>);
   }
   if (st.s === "ycont" && o && YDOK) {
-    const pos = { b: st.b, bay: st.bay, lane: st.lane, tier: st.tier };
+    const pos = { b: st.b, bay: st.bay, lane: 1, tier: st.tier };
     const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos).sort((a, b) => tlContOwner(a).other - tlContOwner(b).other);
     body = (<>
       <Bar title="Hạ bãi · Bước 2/2 · Chọn cont" sub={`Vị trí ${ydLocStr(pos)}`} back={() => go("ypos", st)} />
@@ -656,17 +664,17 @@ const TlPhone = ({ me, offline, onChange }) => {
         {[...recs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
           <div key={r.id} className="tl-rec">
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-muted"> (sửa từ {tlFmt(r.prev)})</span>}</div>
+              <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa · từ {tlFmt(r.prev)}</span>}</div>
               <div className="tl-muted">{r.at.slice(-5)} · {ddPerson(r.by).name}{r.offline ? " · chưa đồng bộ" : ""}</div>
             </div>
             {r.status === "returned" ? <span className="tl-tag warn" style={{ margin: 0, background: "#FEE2E2", color: "#B91C1C" }}>VP trả lại</span>
               : r.status === "editReq" ? <span className="tl-tag warn" style={{ margin: 0 }}>Chờ duyệt sửa</span>
               : !mineR ? null
-              : isLast ? (r.cont ? <button className="tl-link" onClick={() => undoCont(r)}>Huỷ</button> : <button className="tl-link" onClick={() => { setPad(String(r.qty).replace(".", ",")); go("pad", { order: o.id, plate: r.plate, edit: r.id }); }}>Sửa</button>)
-              : r.cont ? null
-              : <button className="tl-link" onClick={() => { setPad(""); go("pad", { order: o.id, plate: r.plate, req: r.id }); }}>Xin sửa</button>}
+              : r.cont ? (isLast ? <button className="tl-link" onClick={() => undoCont(r)}>Huỷ</button> : null)
+              : ddRecEditable(r, me.id) ? <button className="tl-link" onClick={() => { setPad(String(r.qty).replace(".", ",")); go("pad", { order: o.id, plate: r.plate, edit: r.id }); }}>Sửa</button>
+              : r.status === "ok" ? <span className="tl-muted" style={{ fontSize: 12 }}>VP đã duyệt</span> : null}
           </div>); })}
-        <div className="tl-muted" style={{ padding: "10px 4px", fontSize: 12 }}>Bản ghi gần nhất của mình sửa / huỷ được ngay. Bản ghi hàng rời cũ hơn phải gửi văn phòng duyệt.</div>
+        <div className="tl-muted" style={{ padding: "10px 4px", fontSize: 12 }}>Bản ghi hàng rời của mình sửa được ngay khi văn phòng chưa duyệt — bản ghi có nhãn "Đã sửa", văn phòng xem được số cũ. Bản ghi cont: huỷ được lần gần nhất.</div>
       </div>
     </>);
   }

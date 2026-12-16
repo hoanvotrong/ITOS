@@ -1,8 +1,9 @@
 /* Điều độ khai thác — Bãi container: sơ đồ bãi ICD VNL
    Sơ đồ vẽ lại từ bản vẽ "MB BÃI ICD 25.09.2026 - PA2" (repo ITOS, screens-hungthai.jsx):
    5 khu A–E, 81 block, sức chứa thiết kế 12.386 TEU.
-   Vị trí cont: Block – Hàng (ô 01, 02, 03…; 40'/45' chiếm cặp ô 01–02, 03–04… mang số chẵn) – Cột (1..4) – Tầng (1..5).
-   Đã chốt (25/11): tối đa 5 tầng. Giả định cần xác nhận: 4 cột mỗi hàng. Quy tắc xếp cont: YD_RULES — KHTH/TP bật tắt trên màn hình.
+   Vị trí cont: Line – Row – Tier. Mỗi block vẽ trên sơ đồ là 1 line (chốt 17/12, bỏ chiều cột C1–C4).
+   Row: ô 01, 02, 03…; 40'/45' chiếm cặp ô 01–02, 03–04… mang số chẵn. Tier: 1..5 (chốt 25/11).
+   Trong code vẫn gọi line là "block" (b) và row là "bay"; pos.lane luôn = 1 (dữ liệu cũ có lane 2–4 được gộp, trùng chỗ thì "cần xếp lại"). Quy tắc xếp cont: YD_RULES — KHTH/TP bật tắt trên màn hình.
    Hệ thống là nơi ghi vị trí chính (phương án A) — xếp bãi, đảo chuyển ghi tại đây. */
 
 const YD_YARDS = {
@@ -12,7 +13,7 @@ const YD_YARDS = {
   D: { name: "Bãi 4", zone: "Khu D", cap: 5746 },
   E: { name: "Bãi depot", zone: "Khu E", cap: 922 },
 };
-const YD_LANES = 4, YD_TIERS = 5; /* 5 tầng (chốt 25/11) */
+const YD_LANES = 1, YD_TIERS = 5; /* mỗi line 1 dãy (chốt 17/12) · 5 tier (chốt 25/11) */
 const YD_REEFER = ["B1", "B2", "B3"];
 
 const YD_BLOCKS = (() => {
@@ -67,15 +68,19 @@ const ydTeu = (c) => ydLen(c);
 const ydIs45 = (c) => (c.type || "").startsWith("45");
 const ydPad = (n) => String(n).padStart(2, "0");
 const ydBayNo = (bay, L = 1) => L === 2 ? bay + 1 : bay;
-const ydLocStr = (p, c) => p ? `${p.b}-${ydPad(ydBayNo(p.bay, typeof c === "number" ? c : c ? ydLen(c) : 1))}-${p.lane}-${p.tier}` : null;
-let YD_IDX = null, YD_LANESZ = null, YD_BTEU = null;
+const ydLocStr = (p, c) => p ? `${p.b}-${ydPad(ydBayNo(p.bay, typeof c === "number" ? c : c ? ydLen(c) : 1))}-${p.tier}` : null;
+/* Cont trùng chỗ (dữ liệu cũ xếp ở cột 2–4 gộp về 1 line): không đưa vào chỉ mục ô, hiện ở mục "Cần xếp lại" */
+let YD_IDX = null, YD_LANESZ = null, YD_BTEU = null, YD_CONFLICT = new Map();
 const ydInYard = () => Object.values(window.DD_CONT_REG || {}).filter(c => c.inPort && c.pos);
 const ydReindex = () => {
-  YD_IDX = new Map(); YD_LANESZ = new Map(); YD_BTEU = {};
-  ydInYard().forEach(c => {
+  YD_IDX = new Map(); YD_LANESZ = new Map(); YD_BTEU = {}; YD_CONFLICT = new Map();
+  /* cột 1 trước, rồi cột 2–4 (dữ liệu cũ) — cont đến sau mà trùng chỗ thì cần xếp lại */
+  ydInYard().sort((a, b) => (a.pos.lane || 1) - (b.pos.lane || 1)).forEach(c => {
     const L = ydLen(c);
-    for (let k = 0; k < L; k++) YD_IDX.set(`${c.pos.b}|${c.pos.bay + k}|${c.pos.lane}|${c.pos.tier}`, c.no);
-    const lk = `${c.pos.b}|${c.pos.lane}`; if (!YD_LANESZ.has(lk)) YD_LANESZ.set(lk, new Map()); YD_LANESZ.get(lk).set(c.no, L === 1 ? "20" : "40");
+    const hit = Array.from({ length: L }, (_, k) => YD_IDX.get(`${c.pos.b}|${c.pos.bay + k}|${c.pos.tier}`)).find(Boolean);
+    if (hit) { YD_CONFLICT.set(c.no, hit); return; }
+    for (let k = 0; k < L; k++) YD_IDX.set(`${c.pos.b}|${c.pos.bay + k}|${c.pos.tier}`, c.no);
+    const lk = c.pos.b; if (!YD_LANESZ.has(lk)) YD_LANESZ.set(lk, new Map()); YD_LANESZ.get(lk).set(c.no, L === 1 ? "20" : "40");
     YD_BTEU[c.pos.b] = (YD_BTEU[c.pos.b] || 0) + ydTeu(c);
     const loc = ydLocStr(c.pos, c); if (c.loc !== loc) c.loc = loc; /* chuẩn hoá vị trí theo cách đánh số lẻ/chẵn */
   });
@@ -83,21 +88,23 @@ const ydReindex = () => {
 };
 /* Cảng đích của cont: lấy theo danh sách cont của job (cột "Cảng đích ICD"), không có thì theo sổ cont */
 const ydDest = (c) => { const j = c.job && DD_JOBS.find(x => x.id === c.job); const jc = j && (j.conts || []).find(x => x.no === c.no); return (jc && jc.dest) || c.dest || ""; };
-const ydAt = (b, bay, lane, tier) => (YD_IDX || ydReindex()).get(`${b}|${bay}|${lane}|${tier}`);
+const ydNorm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+const ydAt = (b, bay, lane, tier) => (YD_IDX || ydReindex()).get(`${b}|${bay}|${tier}`); /* lane: giữ tham số cho tương thích, không dùng */
+const ydConflict = (no) => (YD_IDX || ydReindex(), YD_CONFLICT.get(no) || null);
 
 /* ---------- Quy tắc xếp bãi ----------
    Mỗi quy tắc có chế độ: "block" (không cho xếp) · "warn" (cảnh báo, vẫn cho xếp) · "off" (tắt).
    KHTH / TP chỉnh ở tab "Quy tắc xếp bãi"; lưu trong yard_rules/cfg. */
 const YD_RULES = [
-  { id: "size", code: "B1", name: "Chồng đúng cỡ 20' / 40'", desc: "20' chỉ xếp lên 20'; 40' chỉ xếp thẳng lên đúng 1 cont 40' — không xếp 20' lên 40', không để 40' đè 2 cont 20' hoặc lệch hàng", def: "block" },
+  { id: "size", code: "B1", name: "Chồng đúng cỡ 20' / 40'", desc: "20' chỉ xếp lên 20'; 40' chỉ xếp thẳng lên đúng 1 cont 40' — không xếp 20' lên 40', không để 40' đè 2 cont 20' hoặc lệch row", def: "block" },
   { id: "s45", code: "B2", name: "45' chỉ chồng với 45'", desc: "Không xếp 45' lên 40' và ngược lại", def: "block" },
   { id: "fe", code: "B3", name: "Không xếp cont hàng lên cont rỗng", desc: "Cont nặng không đè lên cont nhẹ", def: "block" },
   { id: "frot", code: "B5", name: "Không đè lên Flat rack / Open top", desc: "Không xếp cont nào lên trên cont FR, OT", def: "block" },
-  { id: "lanesz", code: "B6", name: "Mỗi dãy chỉ 1 cỡ cont", desc: "Dãy (cột C1–C4 của block) đã có cont 20' thì chỉ xếp 20', đã có 40'/45' thì chỉ xếp 40'/45' — tính mọi hàng, mọi tầng của dãy. Gợi ý ô trống ưu tiên 20' ở dãy ngoài cùng (C1, C4)", def: "block" },
-  { id: "line", code: "C1", name: "Cùng ngăn cùng hãng tàu", desc: "Cảnh báo khi xếp lên cont khác hãng tàu; gợi ý ưu tiên block có cùng hãng", def: "warn" },
-  { id: "group", code: "C2–C3", name: "Gom theo job / khách hàng", desc: "Cảnh báo khi xếp lên cont khác job; gợi ý ưu tiên block có cont cùng job, cùng khách hàng", def: "warn" },
-  { id: "pick", code: "C4", name: "Không đè cont sắp lấy", desc: "Cảnh báo khi xếp lên cont (ở bất kỳ tầng dưới) đang có lệnh luân chuyển hoặc lệnh hãng tàu lấy ra còn hiệu lực", def: "warn" },
-  { id: "fill", code: "C5", name: "Lấp đầy block đang dở", desc: "Gợi ý ưu tiên block đang xếp dở thay vì mở block mới; cảnh báo khi block vượt ngưỡng đầy", def: "warn", num: true },
+  { id: "lanesz", code: "B6", name: "Mỗi line chỉ 1 cỡ cont", desc: "Line đã có cont 20' thì chỉ xếp 20', đã có 40'/45' thì chỉ xếp 40'/45' — tính mọi row, mọi tier của line. Gợi ý ưu tiên 20' ở các line ngoài cùng của khu, 40'/45' ở các line giữa", def: "block" },
+  { id: "line", code: "C1", name: "Cùng ngăn cùng hãng tàu", desc: "Cảnh báo khi xếp lên cont khác hãng tàu; gợi ý ưu tiên line có cùng hãng", def: "warn" },
+  { id: "group", code: "C2–C3", name: "Gom theo job / khách hàng", desc: "Cảnh báo khi xếp lên cont khác job; gợi ý ưu tiên line có cont cùng job, cùng khách hàng", def: "warn" },
+  { id: "pick", code: "C4", name: "Không đè cont sắp lấy", desc: "Cảnh báo khi xếp lên cont (ở bất kỳ tier dưới) đang có lệnh luân chuyển hoặc lệnh hãng tàu lấy ra còn hiệu lực", def: "warn" },
+  { id: "fill", code: "C5", name: "Lấp đầy line đang dở", desc: "Gợi ý ưu tiên line đang xếp dở thay vì mở line mới; cảnh báo khi line vượt ngưỡng đầy", def: "warn", num: true },
 ];
 const YD_RULE_MODES = { block: "Chặn", warn: "Cảnh báo", off: "Tắt" };
 const DD_YARD_RULES = DD_BOOT.docs.yard_rules || (DD_BOOT.docs.yard_rules = {});
@@ -118,7 +125,7 @@ const ydRules = (c, b, bay, lane, tier, opts = {}) => {
     const uL = ydLen(u);
     if (under.length > 1) add("size", `Cont ${ydIs45(c) ? "45'" : "40'"} không được đè lên 2 cont`);
     else if (uL !== L) add("size", L === 1 ? "Không xếp 20' lên cont 40'/45'" : "Không xếp 40' lên cont 20'");
-    else if (u.pos.bay !== bay) add("size", "40' phải đặt thẳng lên 1 cont 40' (đang lệch hàng)");
+    else if (u.pos.bay !== bay) add("size", "40' phải đặt thẳng lên 1 cont 40' (đang lệch row)");
     else if (L === 2 && ydIs45(c) !== ydIs45(u)) add("s45", ydIs45(c) ? "Không xếp 45' lên cont 40'" : "Không xếp 40' lên cont 45'");
     if (c.fe !== "E" && u.fe === "E") add("fe", `Không xếp cont hàng lên cont rỗng ${tlContFmt(u.no)}`);
     if (/FR|OT/.test(u.type || "")) add("frot", `Không xếp đè lên cont ${u.type} ${tlContFmt(u.no)}`);
@@ -126,11 +133,11 @@ const ydRules = (c, b, bay, lane, tier, opts = {}) => {
     if (c.job && u.job && c.job !== u.job) add("group", `Xếp lên cont khác job (${u.job})`);
   });
   if (!YD_LANESZ) ydReindex();
-  { const sig = L === 1 ? "20" : "40", m = YD_LANESZ.get(`${b}|${lane}`), n = { 20: 0, 40: 0 };
+  { const sig = L === 1 ? "20" : "40", m = YD_LANESZ.get(b), n = { 20: 0, 40: 0 };
     if (m) m.forEach((sz, no) => { if (no !== c.no) n[sz]++; });
     const other = sig === "20" ? "40" : "20";
-    /* dãy trống hoặc cùng cỡ: được xếp; dãy đang trộn (dữ liệu cũ): chỉ nhận cỡ đang chiếm đa số, báo cont thuộc nhóm ít hơn */
-    if (n[other] > n[sig]) add("lanesz", `Dãy C${lane} block ${b} đang xếp cont ${other === "20" ? "20'" : "40'/45'"} (${n[other]} cont)`); }
+    /* line trống hoặc cùng cỡ: được xếp; line đang trộn (dữ liệu cũ): chỉ nhận cỡ đang chiếm đa số, báo cont thuộc nhóm ít hơn */
+    if (n[other] > n[sig]) add("lanesz", `Line ${b} đang xếp cont ${other === "20" ? "20'" : "40'/45'"} (${n[other]} cont)`); }
   if (ydMode("pick") !== "off") for (let t = tier - 1; t >= 1; t--) {
     const nos = [...new Set(Array.from({ length: L }, (_, k) => ydAt(b, bay + k, lane, t)).filter(Boolean))];
     const lcOf = (n) => typeof ydOpenLc === "function" ? ydOpenLc(n) : null;
@@ -139,21 +146,21 @@ const ydRules = (c, b, bay, lane, tier, opts = {}) => {
   }
   if (!opts.audit && YD_BLK[b]) {
     const teu = ((YD_BTEU || {})[b] || 0) + (c.pos && c.pos.b === b ? 0 : ydTeu(c)), pct = Math.round(teu / YD_BLK[b].cap * 100);
-    if (pct > ydFillPct()) add("fill", `Block ${b} sẽ đầy ${pct}% (ngưỡng ${ydFillPct()}%)`);
+    if (pct > ydFillPct()) add("fill", `Line ${b} sẽ đầy ${pct}% (ngưỡng ${ydFillPct()}%)`);
   }
   return out;
 };
 
 /* Kiểm tra xếp cont c vào ô (b, bay, lane, tier) — trả về lý do nếu không được xếp (vật lý + quy tắc "Chặn") */
 const ydCheck = (c, b, bay, lane, tier) => {
-  const blk = YD_BLK[b]; if (!blk) return "Block không tồn tại";
+  const blk = YD_BLK[b]; if (!blk) return "Line không tồn tại";
   const L = ydLen(c);
-  if (bay < 1 || bay + L - 1 > blk.rows) return L === 2 ? "Cont 40' cần 2 ô 20' liền nhau" : "Ngoài phạm vi block";
+  if (bay < 1 || bay + L - 1 > blk.rows) return L === 2 ? "Cont 40' cần 2 ô 20' liền nhau" : "Ngoài phạm vi line";
   if (L === 2 && bay % 2 === 0) return "Cont 40'/45' đặt theo cặp ô 01–02, 03–04…";
-  if (tier > YD_TIERS) return `Vượt ${YD_TIERS} tầng`;
+  if (tier > YD_TIERS) return `Vượt ${YD_TIERS} tier`;
   for (let k = 0; k < L; k++) {
     const o = ydAt(b, bay + k, lane, tier); if (o && o !== c.no) return "Ô đã có cont";
-    if (tier > 1) { const u = ydAt(b, bay + k, lane, tier - 1); if (!u || u === c.no) return "Tầng dưới chưa có cont đỡ"; }
+    if (tier > 1) { const u = ydAt(b, bay + k, lane, tier - 1); if (!u || u === c.no) return "Tier dưới chưa có cont đỡ"; }
   }
   const hard = ydRules(c, b, bay, lane, tier).find(r => r.mode === "block");
   return hard ? hard.msg : null;
@@ -166,9 +173,9 @@ const ydFindSlot = (c, blocks, skip) => {
   let fb = null;
   for (const b of blocks) {
     const blk = YD_BLK[b]; if (!blk) continue;
-    const lanes = Array.from({ length: YD_LANES }, (_, i) => i + 1).sort((x, y) => { const d = (l) => Math.min(l - 1, YD_LANES - l); return ydLen(c) === 1 ? d(x) - d(y) : d(y) - d(x); });
-    for (let tier = 1; tier <= YD_TIERS; tier++) for (const lane of lanes) for (let bay = 1; bay <= blk.rows; bay++) {
-      if (skip && skip.b === b && skip.bay === bay && skip.lane === lane && skip.tier === tier) continue;
+    const lane = 1;
+    for (let tier = 1; tier <= YD_TIERS; tier++) for (let bay = 1; bay <= blk.rows; bay++) {
+      if (skip && skip.b === b && skip.bay === bay && skip.tier === tier) continue;
       if (ydCheck(c, b, bay, lane, tier)) continue;
       const warn = ydWarn(c, b, bay, lane, tier);
       if (!warn.length) return { b, bay, lane, tier, warn };
@@ -178,6 +185,8 @@ const ydFindSlot = (c, blocks, skip) => {
   return fb;
 };
 const ydFirstFree = (c, b) => ydFindSlot(c, [b]);
+/* Độ "ở giữa" của line trong khu: 0 = line ngoài cùng (đầu/cuối khu), càng lớn càng vào giữa */
+const YD_MID = (() => { const m = {}; Object.keys(YD_YARDS).forEach(y => { const ids = YD_BLOCKS.filter(b => b.yard === y).map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })); ids.forEach((id, i) => { m[id] = Math.min(i, ids.length - 1 - i); }); }); return m; })();
 const ydBlockTeu = (b) => ydInYard().filter(c => c.pos.b === b).reduce((s, c) => s + ydTeu(c), 0);
 
 /* Gợi ý block: còn chỗ hợp lệ; ưu tiên cùng hãng tàu (C1), cùng job / khách hàng (C2–C3), block đang xếp dở (C5) */
@@ -192,6 +201,7 @@ const ydSuggest = (c, n = 3) => {
     let score = (ydMode("line") !== "off" ? same * 3 : same) + sameFe * 0.5 + (ydMode("group") !== "off" ? sameJob * 4 + sameCus * 2 : 0);
     score += fillOn ? (pct >= lim ? -80 : pct > 0 ? 20 + pct * 40 : 0) : -pct * 60;
     if (slot && slot.warn.length) score -= 30 * slot.warn.length;
+    if (ydMode("lanesz") !== "off") { const mid = Math.min(YD_MID[b.id] || 0, 3); score += ydLen(c) === 1 ? -mid * 4 : mid * 4; }
     return { b: b.id, slot, pct, same, sameJob, score: slot ? score : -1e9 };
   }).filter(x => x.slot).sort((a, b) => b.score - a.score).slice(0, n);
 };
@@ -200,16 +210,25 @@ const ydSuggest = (c, n = 3) => {
 const ydPlace = (c, pos, by, note) => {
   const from = c.pos ? ydLocStr(c.pos, c) : "Chờ xếp bãi";
   const warn = ydWarn(c, pos.b, pos.bay, pos.lane, pos.tier);
-  c.pos = { b: pos.b, bay: pos.bay, lane: pos.lane, tier: pos.tier }; c.loc = ydLocStr(c.pos, c);
+  c.pos = { b: pos.b, bay: pos.bay, lane: 1, tier: pos.tier }; c.loc = ydLocStr(c.pos, c);
   c.moves = c.moves || []; c.moves.unshift({ at: ddNow(), by, from, to: c.loc, note: note || null, ...(warn.length ? { warn } : {}) });
   if (c.job) ddJobLog(c.job, `${from === "Chờ xếp bãi" ? "Hạ bãi" : "Đảo chuyển"} ${tlContFmt(c.no)} → ${c.loc}${note ? ` · ${note}` : ""}${warn.length ? ` · bỏ qua cảnh báo: ${warn.join("; ")}` : ""}`, by);
   ydReindex();
   return warn;
 };
+/* Khoá cont (chốt 17/12): cont đang khoá không cho đảo chuyển / luân chuyển (sơ đồ, App Tally) đến khi KHTH/TP mở khoá.
+   c.lock = { by, at, note }; khoá / mở khoá ghi vào lịch sử di chuyển + nhật ký job. */
+const ydLockTxt = (c) => c && c.lock ? `Cont đang khoá${c.lock.note ? ` (${c.lock.note})` : ""} — KHTH/TP mở khoá mới chuyển được` : null;
+const ydSetLock = (c, on, by, note) => {
+  const at = ddNow(), loc = c.loc || "Chờ xếp bãi";
+  if (on) c.lock = { by, at, ...(note ? { note } : {}) }; else delete c.lock;
+  c.moves = c.moves || []; c.moves.unshift({ at, by, from: loc, to: loc, note: on ? `Khoá cont${note ? ` · ${note}` : ""}` : "Mở khoá cont" });
+  if (c.job) ddJobLog(c.job, `${on ? "Khoá" : "Mở khoá"} cont ${tlContFmt(c.no)} tại ${loc}${on && note ? ` · ${note}` : ""}`, by);
+};
 /* Xác nhận cảnh báo trước khi xếp (trả về true nếu được xếp) */
 const ydConfirmWarn = (c, pos) => { const w = ydWarn(c, pos.b, pos.bay, pos.lane, pos.tier); return !w.length || window.confirm(`Cảnh báo quy tắc xếp bãi:\n• ${w.join("\n• ")}\n\nVẫn xếp ${tlContFmt(c.no)} vào ${ydLocStr(pos, c)}?`); };
 /* Cont đang nằm sai quy tắc (kiểm tra lại theo cấu hình hiện tại) */
-const ydAudit = () => { ydReindex(); return ydInYard().map(c => ({ c, v: ydRules(c, c.pos.b, c.pos.bay, c.pos.lane, c.pos.tier, { audit: true }) })).filter(x => x.v.length); };
+const ydAudit = () => { ydReindex(); return ydInYard().filter(c => !YD_CONFLICT.has(c.no)).map(c => ({ c, v: ydRules(c, c.pos.b, c.pos.bay, c.pos.lane, c.pos.tier, { audit: true }) })).filter(x => x.v.length); };
 
 /* ---------- Sơ đồ ---------- */
 const ydHeat = (pct) => pct <= 0 ? "#E6ECF2" : pct < 0.4 ? "#BFE3D0" : pct < 0.65 ? "#7CC8A4" : pct < 0.85 ? "#F2C063" : "#E5735C";
@@ -257,31 +276,27 @@ function YdMap({ stats, pick, onPick, focus, hl, view }) {
   );
 }
 
-/* ---------- Mặt cắt block: hàng × cột, theo tầng ---------- */
+/* ---------- Mặt cắt line: row (ngang) × tier (đứng, tier 5 trên cùng) ---------- */
 const YD_LINE_COL = { Maersk: "#3B82F6", ONE: "#EC4899", "CMA CGM": "#1E3A8A", "Wan Hai": "#F97316", Evergreen: "#16A34A", COSCO: "#0EA5E9", MSC: "#A16207", "Yang Ming": "#7C3AED" };
-function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn, picked }) {
+function YdBayView({ b, sel, onCont, placing, onSlot, hlFn, picked }) {
   const blk = YD_BLK[b]; ydReindex();
   const cell = 26; /* 1 ô = vị trí 20' (số lẻ); 40'/45' chiếm 2 ô liền = vị trí số chẵn — không ghi số chẵn */
   const pickSlot = (pos) => { if (ydConfirmWarn(placing, pos)) onSlot(pos); };
   return (
     <div>
-      <div className="row" style={{ gap: 6, marginBottom: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <span className="muted" style={{ fontSize: 12 }}>Tầng</span>
-        {Array.from({ length: YD_TIERS }, (_, i) => i + 1).map(t => <button key={t} className={`btn btn-sm ${tier === t ? "primary" : ""}`} style={{ minWidth: 32 }} onClick={() => setTier(t)}>{t}</button>)}
-        <span className="muted" style={{ fontSize: 11.5, marginLeft: "auto" }}>Hàng 01–{ydPad(blk.rows)} · cột 1–{YD_LANES}</span>
-      </div>
+      <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>Mặt cắt line {b}: row 01–{ydPad(blk.rows)} (ngang) × tier 1–{YD_TIERS} (tier {YD_TIERS} trên cùng)</div>
       <div style={{ overflowX: "auto", paddingBottom: 6 }}>
         <div style={{ display: "grid", gridTemplateColumns: `28px repeat(${blk.rows}, ${cell}px)`, gap: 2, width: "max-content" }}>
-          <div style={{ gridColumn: 1, gridRow: 1 }}></div>{Array.from({ length: blk.rows }, (_, i) => <React.Fragment key={i}>
+          <div className="mono muted" style={{ gridColumn: 1, gridRow: 1, fontSize: 9.5 }}>Row</div>{Array.from({ length: blk.rows }, (_, i) => <React.Fragment key={i}>
             <div className="mono muted" style={{ gridColumn: i + 2, gridRow: 1, fontSize: 9.5, textAlign: "center" }} title={`Ô ${ydPad(i + 1)}`}>{(i + 1) % 2 ? ydPad(i + 1) : ""}</div>
           </React.Fragment>)}
-          {Array.from({ length: YD_LANES }, (_, li) => li + 1).map(lane => (
-            <React.Fragment key={lane}>
-              <div className="mono muted" style={{ gridColumn: 1, gridRow: lane + 1, fontSize: 10, alignSelf: "center" }}>C{lane}</div>
+          {Array.from({ length: YD_TIERS }, (_, i) => YD_TIERS - i).map(tier => { const lane = 1, gr = YD_TIERS - tier + 2; return (
+            <React.Fragment key={tier}>
+              <div className="mono muted" style={{ gridColumn: 1, gridRow: gr, fontSize: 10, alignSelf: "center" }} title={`Tier ${tier}`}>T{tier}</div>
               {Array.from({ length: blk.rows }, (_, bi) => bi + 1).map(bay => {
                 const no = ydAt(b, bay, lane, tier); const c = no && DD_CONT_REG[no];
                 const head = c && c.pos.bay === bay;
-                if (c && !head) return null; /* hàng thứ 2 của cont 40'/45': đã gộp vào khối của hàng đầu */
+                if (c && !head) return null; /* ô thứ 2 của cont 40'/45': đã gộp vào khối của hàng đầu */
                 const L = c ? ydLen(c) : 1, is45 = c && (c.type || "").startsWith("45");
                 const why = placing && !no ? ydCheck(placing, b, bay, lane, tier) : "x";
                 const ok = placing && !no && !why;
@@ -290,23 +305,22 @@ function YdBayView({ b, tier, setTier, sel, onCont, placing, onSlot, hlFn, picke
                 const bg = c ? (YD_LINE_COL[c.line] || "#64748B") : ok ? (warn.length ? "#FDE68A" : "#BBF7D0") : "#F1F5F9";
                 const dim = c && hlFn && !hlFn(c);
                 return (
-                  <div key={bay} title={c ? `${tlContFmt(c.no)} · ${c.type} · ${c.fe === "F" ? "Hàng" : "Rỗng"} · ${c.line} · ${ydLocStr(c.pos, c)}${L === 2 ? ` (chiếm ô ${ydPad(bay)} + ${ydPad(bay + 1)})` : ""}` : ok ? `Chọn ô ${ydLocStr({ b, bay, lane, tier }, placing)}${warn.length ? `\nCảnh báo: ${warn.join("; ")}` : ""}` : placing ? why : `${b}-${ydPad(bay)}-${lane}-${tier} · trống`}
+                  <div key={bay} title={c ? `${c.lock ? "🔒 ĐANG KHOÁ · " : ""}${tlContFmt(c.no)} · ${c.type} · ${c.fe === "F" ? "Hàng" : "Rỗng"} · ${c.line} · ${ydLocStr(c.pos, c)}${L === 2 ? ` (chiếm ô ${ydPad(bay)} + ${ydPad(bay + 1)})` : ""}` : ok ? `Chọn ô ${ydLocStr({ b, bay, lane, tier }, placing)}${warn.length ? `\nCảnh báo: ${warn.join("; ")}` : ""}` : placing ? why : `${b}-${ydPad(bay)}-${lane}-${tier} · trống`}
                     onClick={() => c ? onCont(c.no) : ok && pickSlot({ b, bay, lane, tier })}
-                    style={{ gridColumn: `${bay + 1} / span ${L === 2 ? 2 : 1}`, gridRow: lane + 1, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
+                    style={{ gridColumn: `${bay + 1} / span ${L === 2 ? 2 : 1}`, gridRow: gr, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
                       outline: isPick ? "3px solid #F59E0B" : isSel ? "2px solid #DC2626" : ok ? `1px dashed ${warn.length ? "#B45309" : "#16A34A"}` : "none", outlineOffset: -1,
                       color: "#fff", fontSize: 8.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Geist Mono',monospace" }}>
-                    {c ? <>{isPick ? "✓" : ""}{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-3)}</span>}</> : ""}
+                    {c ? <>{isPick ? "✓" : ""}{c.lock ? "🔒" : ""}{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}{L === 2 && <span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-3)}</span>}</> : ""}
                   </div>);
               })}
-            </React.Fragment>
-          ))}
+            </React.Fragment>); })}
         </div>
       </div>
       <div className="row" style={{ gap: 10, flexWrap: "wrap", marginTop: 6, fontSize: 11 }}>
         {Object.entries(YD_LINE_COL).map(([l, col]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: col, display: "inline-block" }}></i>{l}</span>)}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#BBF7D0", border: "1px dashed #16A34A", display: "inline-block" }}></i>Ô hợp lệ</span>}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#FDE68A", border: "1px dashed #B45309", display: "inline-block" }}></i>Được xếp nhưng có cảnh báo</span>}
-        <span className="muted" style={{ marginLeft: "auto" }}>1 ô = 1 chỗ 20' (chỉ ghi số lẻ) · 40'/45' chiếm cặp ô 01–02, 03–04… · 45' viền nét đứt · chữ E = rỗng</span>
+        <span className="muted" style={{ marginLeft: "auto" }}>Vị trí đọc Line-Row-Tier (VD {b}-01-1) · 1 ô = 1 chỗ 20' (chỉ ghi row lẻ) · 40'/45' chiếm cặp row 01–02, 03–04… mang số chẵn · 45' viền nét đứt · chữ E = rỗng</span>
       </div>
     </div>
   );
@@ -326,16 +340,17 @@ const DdYardMapScreen = ({ go }) => {
   const [q, setQ] = React.useState("");
   const [focus, setFocus] = React.useState(null);
   const [view, setView] = React.useState("");
-  const [f, setF] = React.useState({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "" });
+  const [f, setF] = React.useState({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "", nos: null, nosTxt: "" });
+  const [qOpen, setQOpen] = React.useState(false);
   const [hist, setHist] = React.useState(null);   /* số cont đang xem lịch sử */
   const [moving, setMoving] = React.useState(null); /* { conts, done } — luân chuyển nhiều cont */
-  const [multi, setMulti] = React.useState(false);   /* chọn nhiều cont trên sơ đồ (qua nhiều tầng / block) */
+  const [multi, setMulti] = React.useState(false);   /* chọn nhiều cont trên sơ đồ (qua nhiều line) */
   const [picks, setPicks] = React.useState([]);
   ydReindex();
   const inYard = ydInYard();
   const pending = Object.values(DD_CONT_REG).filter(c => c.inPort && !c.pos);
-  const hlOn = f.line || f.customer || f.fe || f.kind || f.dwell || f.job || f.dest;
-  const hlFn = hlOn ? (c) => (!f.line || c.line === f.line) && (!f.customer || c.customer === f.customer) && (!f.fe || c.fe === f.fe) && (!f.kind || (f.kind === "rf" ? c.type.includes("RF") : !c.type.includes("RF"))) && (!f.dwell || ddDwell(c.gateInAt) >= f.dwell) && (!f.job || c.job === f.job) && (!f.dest || ydDest(c) === f.dest) : null;
+  const hlOn = f.line || f.customer || f.fe || f.kind || f.dwell || f.job || f.dest || f.nos;
+  const hlFn = hlOn ? (c) => (!f.line || c.line === f.line) && (!f.customer || c.customer === f.customer) && (!f.fe || c.fe === f.fe) && (!f.kind || (f.kind === "rf" ? c.type.includes("RF") : !c.type.includes("RF"))) && (!f.dwell || ddDwell(c.gateInAt) >= f.dwell) && (!f.job || c.job === f.job) && (!f.nos || f.nos.has(c.no)) && (!f.dest || ydDest(c) === f.dest) : null;
   const stats = {}; YD_BLOCKS.forEach(b => stats[b.id] = { teu: 0, n: 0, hit: 0 });
   inYard.forEach(c => { const s = stats[c.pos.b]; if (!s) return; s.teu += ydTeu(c); s.n++; if (hlFn && hlFn(c)) s.hit++; });
   YD_BLOCKS.forEach(b => stats[b.id].pct = stats[b.id].teu / b.cap);
@@ -346,18 +361,29 @@ const DdYardMapScreen = ({ go }) => {
   const jobs = DD_JOBS.filter(j => j.kind === "cont");
   const selC = sel && DD_CONT_REG[sel];
 
+  /* Tìm theo số cont, mã booking, tên khách hàng (không dấu, không phân biệt hoa thường) */
+  const qHits = React.useMemo(() => {
+    const raw = q.trim(); if (raw.length < 3) return [];
+    const k = raw.toUpperCase().replace(/[\s.-]/g, ""), nk = ydNorm(raw);
+    return Object.values(DD_CONT_REG).filter(c => c.inPort).map(c => {
+      const jc = ydJobCont(c), bk = jc.booking || c.booking || "", cu = c.customer ? ddCus(c.customer) : null;
+      const by = c.no.includes(k) ? "cont" : bk && String(bk).toUpperCase().replace(/[\s.-]/g, "").includes(k) ? "booking" : cu && (ydNorm(cu.name).includes(nk) || ydNorm(cu.shortName || "").includes(nk)) ? "khách hàng" : null;
+      return by && { c, by, bk };
+    }).filter(Boolean).sort((a, b) => !!b.c.pos - !!a.c.pos || a.c.no.localeCompare(b.c.no));
+  }, [q, sel, placing]);
   const find = () => {
-    const k = q.toUpperCase().replace(/\s/g, ""); if (k.length < 4) return;
-    const c = Object.values(DD_CONT_REG).find(x => x.inPort && x.no.includes(k));
-    if (!c) return flash("Không tìm thấy cont đang ở cảng");
+    if (qHits.length > 1) return setQOpen(true);
+    const c = qHits[0] && qHits[0].c;
+    if (!c) return flash("Không tìm thấy cont đang ở cảng theo số cont / booking / khách hàng");
+    setQOpen(false);
     if (!c.pos) { setTab("pending"); setSel(c.no); return flash("Cont đang chờ xếp bãi"); }
     setTab("map"); setPick(c.pos.b); setTier(c.pos.tier); setSel(c.no); setFocus(c.pos.b); setView(YD_BLK[c.pos.b].yard); setTimeout(() => setFocus(null), 4000);
   };
   const locate = (c) => { if (!c || !c.pos) return; setTab("map"); setPick(c.pos.b); setTier(c.pos.tier); setSel(c.no); setFocus(c.pos.b); setView(YD_BLK[c.pos.b].yard); setTimeout(() => setFocus(null), 4000); };
   const openLc = DD_YARD_MOVES.filter(l => l.status === "open").length;
-  const hlTxt = [f.line && `hãng ${f.line}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.fe && (f.fe === "F" ? "hàng" : "rỗng"), f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.job].filter(Boolean).join(" · ");
+  const hlTxt = [f.line && `hãng ${f.line}`, f.customer && `KH ${ddCusShort(f.customer)}`, f.fe && (f.fe === "F" ? "hàng" : "rỗng"), f.kind && (f.kind === "rf" ? "cont lạnh" : "cont khô"), f.dwell && `lưu ≥ ${f.dwell} ngày`, f.job, f.nos && `tìm "${f.nosTxt}"`].filter(Boolean).join(" · ");
   const exportMap = (blocks, name) => ydExportMap({ blocks, name, hlFn, filterTxt: hlTxt }).then(r => flash(`Đã xuất sơ đồ ${name}: ${r.conts} cont · ${r.sheets} sheet`), e => flash(e.message || "Không xuất được"));
-  const startPlace = (c, b) => { setMulti(false); setPlacing(c); setSel(c.no); const s = ydSuggest(c, 1)[0]; const blk = b || (s && s.b); if (blk) { setPick(blk); setView(YD_BLK[blk].yard); setTier((ydFirstFree(c, blk) || { tier: 1 }).tier); } setTab("map"); };
+  const startPlace = (c, b) => { if (c.lock) return flash(ydLockTxt(c)); setMulti(false); setPlacing(c); setSel(c.no); const s = ydSuggest(c, 1)[0]; const blk = b || (s && s.b); if (blk) { setPick(blk); setView(YD_BLK[blk].yard); setTier((ydFirstFree(c, blk) || { tier: 1 }).tier); } setTab("map"); };
   const doPlace = (pos) => {
     const c = placing; const moving = !!c.pos;
     const warn = ydPlace(c, pos, DD_ME.id, moving ? "Đảo chuyển" : "Hạ bãi");
@@ -370,7 +396,8 @@ const DdYardMapScreen = ({ go }) => {
   const pickSet = new Set(picks);
   const pickConts = picks.map(no => DD_CONT_REG[no]).filter(c => c && c.inPort && c.pos);
   const togPick = (no) => setPicks(p => p.includes(no) ? p.filter(x => x !== no) : [...p, no]);
-  const tierConts = blk ? inYard.filter(c => c.pos.b === blk.id && c.pos.tier === tier) : [];
+  const tierConts = blk ? inYard.filter(c => c.pos.b === blk.id && !YD_CONFLICT.has(c.no)) : [];
+  const conflicts = inYard.filter(c => ydConflict(c.no));
   const exportPicks = () => ydExportList(pickConts, "", "Cont_chon_tren_so_do").then(() => flash(`Đã xuất ${pickConts.length} cont ra Excel (theo mẫu tạo job)`), e => flash(e.message || "Không xuất được"));
 
   return (
@@ -378,7 +405,26 @@ const DdYardMapScreen = ({ go }) => {
       <div className="page-head">
         <div><h1 style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="grid" size={20}/>Bãi container</h1><div className="sub">Sơ đồ bãi ICD VNL theo bản vẽ MB BÃI ICD 25.09.2026 · danh sách cont, lịch sử di chuyển, luân chuyển cont, báo cáo tồn bãi · hệ thống là nơi ghi vị trí chính</div></div>
         <div className="actions">
-          <div className="search" style={{ margin: 0, width: 260 }}><Icon name="search" size={14} className="muted"/><input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Enter" && find()} placeholder="Tìm số cont (≥ 4 ký tự), Enter" /></div>
+          <div style={{ position: "relative" }}>
+            <div className="search" style={{ margin: 0, width: 300 }}><Icon name="search" size={14} className="muted"/><input value={q} onChange={e => { setQ(e.target.value); setQOpen(true); }} onFocus={() => setQOpen(true)} onKeyDown={e => { if (e.key === "Enter") find(); if (e.key === "Escape") setQOpen(false); }} placeholder="Số cont / booking / khách hàng (≥ 3 ký tự)" /></div>
+            {qOpen && q.trim().length >= 3 && (
+              <div className="card" style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, width: 460, maxHeight: 380, overflowY: "auto", zIndex: 20, padding: 6, boxShadow: "0 8px 24px rgba(15,23,42,.18)" }}>
+                <div className="row" style={{ gap: 8, alignItems: "center", padding: "4px 6px 6px", fontSize: 12 }}>
+                  <b>{qHits.length} cont khớp</b><span className="muted">(đang ở cảng)</span>
+                  {qHits.some(h => h.c.pos) && <button className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => { setF(s => ({ ...s, nos: new Set(qHits.map(h => h.c.no)), nosTxt: q.trim() })); setTab("map"); setQOpen(false); }}>Làm nổi bật tất cả</button>}
+                  <button className="btn btn-sm ghost" style={{ marginLeft: qHits.some(h => h.c.pos) ? 0 : "auto" }} onClick={() => setQOpen(false)}>✕</button>
+                </div>
+                {qHits.length === 0 && <div className="muted" style={{ padding: 10, fontSize: 12.5 }}>Không có cont khớp số cont, booking hoặc tên khách hàng</div>}
+                {qHits.slice(0, 50).map(({ c, by, bk }) => (
+                  <div key={c.no} onClick={() => { setQOpen(false); locate(c); if (!c.pos) { setTab("pending"); setSel(c.no); } }} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 2, padding: "6px 8px", borderRadius: 6, cursor: "pointer", fontSize: 12.5, borderTop: "1px solid var(--line)" }} onMouseEnter={e => e.currentTarget.style.background = "var(--bg-sunken)"} onMouseLeave={e => e.currentTarget.style.background = ""}>
+                    <b className="mono">{c.lock ? "🔒 " : ""}{tlContFmt(c.no)}</b>
+                    <b className="mono" style={{ color: c.pos ? "#0E7490" : "var(--st-warning)", textAlign: "right" }}>{c.pos ? c.loc : "Chờ xếp bãi"}</b>
+                    <span className="muted" style={{ fontSize: 11.5 }}>{c.customer ? ddCusShort(c.customer) : "—"} · booking {bk || "—"} · {c.type}</span>
+                    <span className="muted" style={{ fontSize: 11, textAlign: "right" }}>khớp {by}</span>
+                  </div>))}
+                {qHits.length > 50 && <div className="muted" style={{ padding: 8, fontSize: 12 }}>+{qHits.length - 50} cont — bấm "Làm nổi bật tất cả" để xem trên sơ đồ</div>}
+              </div>)}
+          </div>
           <button className="btn" onClick={find}>Tìm</button>
           <button className="btn" title="Tra lịch sử cả cont đã ra khỏi cảng" onClick={() => { const k = q.toUpperCase().replace(/[s.-]/g, ""); const no = k.length >= 4 && (Object.keys(DD_CONT_REG).find(n => n === k) || Object.keys(DD_CONT_REG).find(n => n.includes(k)) || (DD_GATE_LOG.find(g => g.no.includes(k)) || {}).no); no ? setHist(no) : flash("Không tìm thấy cont trong dữ liệu"); }}>Lịch sử</button>
         </div>
@@ -390,11 +436,19 @@ const DdYardMapScreen = ({ go }) => {
         <Kpi l="Chờ xếp bãi · lưu ≥10 ngày" v={`${pending.length} · ${long10}`} d="cont" c={pending.length ? "var(--st-warning)" : undefined} />
       </div>
 
+      {conflicts.length > 0 && !placing && (
+        <div style={{ padding: "10px 14px", borderRadius: "var(--r-sm)", background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12, fontSize: 13 }}>
+          <b style={{ color: "#B91C1C" }}>{conflicts.length} cont cần xếp lại</b>
+          <span className="muted">— vị trí cũ ở cột 2–4, gộp về 1 line thì trùng chỗ với cont khác:</span>
+          {conflicts.slice(0, 12).map(c => <button key={c.no} className="btn btn-sm" title={`Vị trí cũ ${c.loc} · trùng với ${tlContFmt(ydConflict(c.no))}`} onClick={() => startPlace(c)}>{tlContFmt(c.no)} · {c.loc}</button>)}
+          {conflicts.length > 12 && <span className="muted">+{conflicts.length - 12} cont</span>}
+        </div>
+      )}
       {placing && (
         <div style={{ padding: "10px 14px", borderRadius: "var(--r-sm)", background: "#ECFDF5", border: "1px solid #A7F3D0", display: "flex", gap: 12, alignItems: "center", marginBottom: 12, fontSize: 13 }}>
           <b>{placing.pos ? "Đảo chuyển" : "Hạ bãi"} {tlContFmt(placing.no)}</b><span className="muted">{placing.type} · {placing.fe === "F" ? "Hàng" : "Rỗng"} · {placing.line}</span>
           <span>Gợi ý: {ydSuggest(placing).map(s => <button key={s.b} className={`btn btn-sm ${pick === s.b ? "primary" : ""}`} style={{ marginLeft: 4 }} onClick={() => { setPick(s.b); setTier(s.slot.tier); }}>{s.b} · {Math.round(s.pct * 100)}%{s.same ? ` · ${s.same} cont ${placing.line}` : ""}</button>)}</span>
-          <span className="muted">→ chọn ô xanh ở mặt cắt bên phải, hoặc bấm block khác trên sơ đồ</span>
+          <span className="muted">→ chọn ô xanh ở mặt cắt bên phải, hoặc bấm line khác trên sơ đồ</span>
           {placing.pos && <label style={{ display: "flex", gap: 5, alignItems: "center", marginLeft: "auto" }}><input type="checkbox" checked={vas} onChange={e => setVas(e.target.checked)} />Ghi dịch vụ đảo chuyển cho KH</label>}
           <button className="btn btn-sm ghost" style={{ marginLeft: placing.pos ? 0 : "auto" }} onClick={() => setPlacing(null)}>Huỷ</button>
         </div>
@@ -418,9 +472,9 @@ const DdYardMapScreen = ({ go }) => {
                 <select className="select" style={{ height: 30, fontSize: 12, width: 120 }} value={f.dwell} onChange={e => setF(s => ({ ...s, dwell: Number(e.target.value) }))}><option value={0}>Ngày lưu</option><option value={5}>≥ 5 ngày</option><option value={10}>≥ 10 ngày</option></select>
                 <select className="select" style={{ height: 30, fontSize: 12, width: 140 }} value={f.job} onChange={e => setF(s => ({ ...s, job: e.target.value }))}><option value="">Job</option>{jobs.map(j => <option key={j.id} value={j.id}>{j.id}</option>)}</select>
                 <select className="select" style={{ height: 30, fontSize: 12, width: 130 }} value={f.dest} onChange={e => setF(s => ({ ...s, dest: e.target.value }))}><option value="">Cảng đích</option>{[...new Set(inYard.map(ydDest).filter(Boolean))].sort().map(d => <option key={d}>{d}</option>)}</select>
-                {hlOn && <button className="btn btn-sm ghost" onClick={() => setF({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "" })}>Bỏ lọc</button>}
+                {hlOn && <button className="btn btn-sm ghost" onClick={() => setF({ line: "", customer: "", fe: "", kind: "", dwell: 0, job: "", dest: "", nos: null, nosTxt: "" })}>Bỏ lọc</button>}
                 {hlOn && <span style={{ fontSize: 12, fontWeight: 600 }}>{inYard.filter(hlFn).length} cont khớp</span>}
-                <button className="btn btn-sm" style={{ marginLeft: "auto" }} title="Excel: mỗi block 1 sheet (lưới hàng × cột theo tầng) + tổng hợp + danh sách cont" onClick={() => view ? exportMap(YD_BLOCKS.filter(b => b.yard === view).map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), YD_YARDS[view].zone) : exportMap(YD_BLOCKS.map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), "Toàn bãi")}><Icon name="download" size={13}/> Xuất sơ đồ {view ? YD_YARDS[view].zone : "toàn bãi"}</button>
+                <button className="btn btn-sm" style={{ marginLeft: "auto" }} title="Excel: mỗi line 1 sheet (mặt cắt row × tier) + tổng hợp + danh sách cont" onClick={() => view ? exportMap(YD_BLOCKS.filter(b => b.yard === view).map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), YD_YARDS[view].zone) : exportMap(YD_BLOCKS.map(b => b.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })), "Toàn bãi")}><Icon name="download" size={13}/> Xuất sơ đồ {view ? YD_YARDS[view].zone : "toàn bãi"}</button>
               </div>
               <div style={{ position: "relative" }}>
                 <div className="row" style={{ position: "absolute", top: 8, left: 8, gap: 4, zIndex: 2, flexWrap: "wrap" }}>
@@ -430,30 +484,30 @@ const DdYardMapScreen = ({ go }) => {
               </div>
               <div className="row" style={{ gap: 12, padding: "8px 12px", fontSize: 11, borderTop: "1px solid var(--line)", flexWrap: "wrap" }}>
                 {hlOn ? <span className="muted">Màu đậm = nhiều cont khớp bộ lọc</span> : [["#E6ECF2", "Trống"], ["#BFE3D0", "< 40%"], ["#7CC8A4", "40–65%"], ["#F2C063", "65–85%"], ["#E5735C", "> 85%"]].map(([c, l]) => <span key={l} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 10, height: 10, background: c, borderRadius: 2, display: "inline-block" }}></i>{l}</span>)}
-                <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 10, height: 10, border: "1px dashed #2563EB", borderRadius: 2, display: "inline-block" }}></i>Block có ổ cắm lạnh (B1–B3, giả định)</span>
+                <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 10, height: 10, border: "1px dashed #2563EB", borderRadius: 2, display: "inline-block" }}></i>Line có ổ cắm lạnh (B1–B3, giả định)</span>
               </div>
             </div>
             <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", maxHeight: 760 }}>
               {blk && (<>
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <h3 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }} className="mono">Block {blk.id}<button className="btn btn-sm" style={{ fontFamily: "inherit" }} onClick={() => exportMap([blk.id], `Block ${blk.id}`)}><Icon name="download" size={12}/> Xuất</button><button className={`btn btn-sm ${multi ? "primary" : ""}`} style={{ fontFamily: "inherit" }} disabled={!!placing} title="Bấm vào cont để chọn / bỏ chọn — chọn được qua nhiều tầng, nhiều block" onClick={() => { setMulti(m => !m); setSel(null); }}>{multi ? "✓ Đang chọn nhiều" : "Chọn nhiều"}</button></h3>
+                    <h3 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }} className="mono">Line {blk.id}<button className="btn btn-sm" style={{ fontFamily: "inherit" }} onClick={() => exportMap([blk.id], `Line ${blk.id}`)}><Icon name="download" size={12}/> Xuất</button><button className={`btn btn-sm ${multi ? "primary" : ""}`} style={{ fontFamily: "inherit" }} disabled={!!placing} title="Bấm vào cont để chọn / bỏ chọn — chọn được qua nhiều line" onClick={() => { setMulti(m => !m); setSel(null); }}>{multi ? "✓ Đang chọn nhiều" : "Chọn nhiều"}</button></h3>
                     <span className="muted" style={{ fontSize: 12 }}>{YD_YARDS[blk.yard].zone} · {ydKind(blk.id)}</span>
                   </div>
-                  <div style={{ fontSize: 12.5, marginTop: 4 }}><b>{stats[blk.id].teu}</b> / {blk.cap} TEU · {stats[blk.id].n} cont · {Math.round(stats[blk.id].pct * 100)}% · {blk.rows} hàng</div>
+                  <div style={{ fontSize: 12.5, marginTop: 4 }}><b>{stats[blk.id].teu}</b> / {blk.cap} TEU · {stats[blk.id].n} cont · {Math.round(stats[blk.id].pct * 100)}% · {blk.rows} row × {YD_TIERS} tier</div>
                   <div style={{ height: 6, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6 }}><div style={{ width: Math.min(100, stats[blk.id].pct * 100) + "%", height: "100%", borderRadius: 3, background: ydHeat(stats[blk.id].pct) }}></div></div>
                 </div>
                 {multi && <div className="row" style={{ gap: 8, alignItems: "center", fontSize: 12 }}>
                   <span className="muted">Bấm cont để chọn / bỏ chọn.</span>
-                  <button className="btn btn-sm" disabled={!tierConts.length} onClick={() => setPicks(p => [...new Set([...p, ...tierConts.map(c => c.no)])])}>Chọn cả tầng {tier} ({tierConts.length})</button>
-                  {tierConts.some(c => pickSet.has(c.no)) && <button className="btn btn-sm ghost" onClick={() => setPicks(p => p.filter(no => !tierConts.some(c => c.no === no)))}>Bỏ chọn tầng {tier}</button>}
+                  <button className="btn btn-sm" disabled={!tierConts.length} onClick={() => setPicks(p => [...new Set([...p, ...tierConts.map(c => c.no)])])}>Chọn cả line {blk.id} ({tierConts.length})</button>
+                  {tierConts.some(c => pickSet.has(c.no)) && <button className="btn btn-sm ghost" onClick={() => setPicks(p => p.filter(no => !tierConts.some(c => c.no === no)))}>Bỏ chọn line {blk.id}</button>}
                 </div>}
-                <YdBayView b={blk.id} tier={tier} setTier={setTier} sel={sel} picked={multi || picks.length ? pickSet : null} onCont={(no) => { if (placing) return; if (multi) togPick(no); else setSel(no); }} placing={placing} onSlot={doPlace} hlFn={hlFn} />
+                <YdBayView b={blk.id} sel={sel} picked={multi || picks.length ? pickSet : null} onCont={(no) => { if (placing) return; if (multi) togPick(no); else setSel(no); }} placing={placing} onSlot={doPlace} hlFn={hlFn} />
                 {picks.length > 0 && <div style={{ position: "sticky", bottom: 0, zIndex: 3, padding: "10px 12px", borderRadius: "var(--r-sm)", background: "#FFFBEB", border: "1px solid #FCD34D", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <b style={{ fontSize: 13 }}>{pickConts.length} cont đã chọn</b>
                   <span className="muted" style={{ fontSize: 11.5 }}>{[...new Set(pickConts.map(c => c.pos.b))].slice(0, 6).join(", ")}</span>
                   <button className="btn btn-sm primary" style={{ marginLeft: "auto" }} disabled={!pickConts.length} onClick={exportPicks}><Icon name="download" size={12}/> Xuất Excel</button>
-                  {ydCanMove() && (() => { const mv = pickConts.filter(c => !ydOpenLc(c.no)); return <button className="btn btn-sm accent" disabled={!mv.length} title={mv.length < pickConts.length ? `${pickConts.length - mv.length} cont đang trong lệnh luân chuyển khác — bỏ qua` : ""} onClick={() => setMoving({ conts: mv, done: () => setPicks([]) })}>Luân chuyển {mv.length}</button>; })()}
+                  {ydCanMove() && (() => { const mv = pickConts.filter(c => !ydOpenLc(c.no) && !c.lock); return <button className="btn btn-sm accent" disabled={!mv.length} title={mv.length < pickConts.length ? `${pickConts.length - mv.length} cont đang khoá hoặc trong lệnh luân chuyển khác — bỏ qua` : ""} onClick={() => setMoving({ conts: mv, done: () => setPicks([]) })}>Luân chuyển {mv.length}</button>; })()}
                   <button className="btn btn-sm ghost" onClick={() => setPicks([])}>Bỏ chọn</button>
                 </div>}
               </>)}
@@ -461,7 +515,8 @@ const DdYardMapScreen = ({ go }) => {
                 <div className="card" style={{ padding: 14, background: "var(--bg-canvas)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}><b className="mono" style={{ fontSize: 16 }}>{tlContFmt(selC.no)}</b><button className="icon-btn" onClick={() => setSel(null)}><Icon name="x" size={14}/></button></div>
                   <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "4px 10px", fontSize: 12.5, marginTop: 8 }}>
-                    <span className="muted">Vị trí</span><b className="mono">{selC.loc || "Chờ xếp bãi"}</b>
+                    {selC.lock && <><span className="muted">Khoá</span><span style={{ color: "#B91C1C", fontWeight: 600 }}>🔒 Đang khoá · {ddPerson(selC.lock.by).name} · {selC.lock.at}{selC.lock.note ? ` · ${selC.lock.note}` : ""}</span></>}
+                    <span className="muted">Vị trí</span><b className="mono">{selC.loc || "Chờ xếp bãi"}{ydConflict(selC.no) && <span style={{ color: "#B91C1C", fontFamily: "inherit", fontWeight: 600 }}> · cần xếp lại (trùng chỗ với {tlContFmt(ydConflict(selC.no))})</span>}</b>
                     <span className="muted">Loại · F/E</span><span>{selC.type} · {selC.fe === "F" ? "Hàng" : "Rỗng"}</span>
                     <span className="muted">Hãng tàu</span><span>{selC.line}</span>
                     <span className="muted">Cảng đích</span><span style={{ fontWeight: ydDest(selC) ? 600 : undefined }}>{ydDest(selC) || "—"}</span>
@@ -474,7 +529,10 @@ const DdYardMapScreen = ({ go }) => {
                   </div>
                   <div className="row" style={{ gap: 8, marginTop: 10 }}>
                     <button className="btn btn-sm" onClick={() => setHist(selC.no)}>Lịch sử đầy đủ</button>
-                    {ydCanMove() && selC.inPort && !ydOpenLc(selC.no) && <button className="btn btn-sm accent" onClick={() => setMoving({ conts: [selC] })}>Luân chuyển</button>}
+                    {ydCanMove() && selC.inPort && !ydOpenLc(selC.no) && !selC.lock && <button className="btn btn-sm accent" onClick={() => setMoving({ conts: [selC] })}>Luân chuyển</button>}
+                    {ydCanMove() && selC.inPort && (selC.lock
+                      ? <button className="btn btn-sm" onClick={() => { if (!window.confirm(`Mở khoá ${tlContFmt(selC.no)}? Cont sẽ được đảo chuyển / luân chuyển lại bình thường.`)) return; ydSetLock(selC, false, DD_ME.id); refresh(); flash(`Đã mở khoá ${tlContFmt(selC.no)}`); }}>🔓 Mở khoá</button>
+                      : <button className="btn btn-sm" onClick={() => { const note = window.prompt(`Khoá ${tlContFmt(selC.no)} — không cho chuyển cho đến khi mở khoá.\nLý do (không bắt buộc):`, ""); if (note === null) return; ydSetLock(selC, true, DD_ME.id, note.trim()); refresh(); flash(`Đã khoá ${tlContFmt(selC.no)}`); }}>🔒 Khoá cont</button>)}
                     {ydOpenLc(selC.no) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Đang trong lệnh {ydOpenLc(selC.no).id}</span>}
                     {ydBlocked(selC) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Có cont đè phía trên: {tlContFmt(ydBlocked(selC))}</span>}
                   </div>
@@ -487,7 +545,7 @@ const DdYardMapScreen = ({ go }) => {
         )}
         {tab === "pending" && (
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Số cont</th><th style={{ width: 110 }}>Loại</th><th style={{ width: 100 }}>Hãng</th><th>Khách hàng · Job</th><th style={{ width: 160 }}>Vào cảng</th><th style={{ width: 200 }}>Gợi ý block</th><th style={{ width: 110 }}></th></tr></thead>
+            <thead><tr><th>Số cont</th><th style={{ width: 110 }}>Loại</th><th style={{ width: 100 }}>Hãng</th><th>Khách hàng · Job</th><th style={{ width: 160 }}>Vào cảng</th><th style={{ width: 200 }}>Gợi ý line</th><th style={{ width: 110 }}></th></tr></thead>
             <tbody>
               {pending.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: "center", padding: 24 }}>Không có cont chờ xếp bãi</td></tr>}
               {pending.map(c => <tr key={c.no} style={{ background: sel === c.no ? "var(--st-warning-bg)" : undefined }}>
@@ -500,7 +558,7 @@ const DdYardMapScreen = ({ go }) => {
         )}
         {tab === "vas" && <DdYardScreen go={go} embed />}
       </div>
-      <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>Sức chứa theo bản vẽ thiết kế. Tối đa 5 tầng. Hàng đánh số lẻ (01, 03, 05…) cho vị trí 20'; cont 40'/45' mang số chẵn ở giữa (02, 04…). Giả định cần xác nhận: mỗi hàng 4 cột.</div>
+      <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>Vị trí đọc Line-Row-Tier (VD C3-01-1). Sức chứa theo bản vẽ thiết kế. Tối đa 5 tier. Row đánh số lẻ (01, 03, 05…) cho vị trí 20'; cont 40'/45' mang số chẵn (02, 04…).</div>
       {hist && <DdContHistory no={hist} onClose={() => setHist(null)} onLocate={locate} />}
       {moving && <DdYardMoveModal conts={moving.conts} onClose={() => setMoving(null)} onDone={(m) => { moving.done && moving.done(); setMoving(null); setSel(null); refresh(); flash(m); }} />}
       <KdToast text={toast} />
@@ -508,4 +566,4 @@ const DdYardMapScreen = ({ go }) => {
   );
 };
 
-Object.assign(window, { ydDest, DdYardMapScreen, YD_BLOCKS, YD_RULES, ydReindex, ydLocStr, ydSuggest, ydInYard, ydRules, ydCheck, ydWarn, ydAudit, ydBayNo });
+Object.assign(window, { ydDest, ydConflict, ydLockTxt, ydSetLock, DdYardMapScreen, YD_BLOCKS, YD_RULES, ydReindex, ydLocStr, ydSuggest, ydInYard, ydRules, ydCheck, ydWarn, ydAudit, ydBayNo });
