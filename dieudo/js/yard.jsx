@@ -288,13 +288,16 @@ function YdMap({ stats, pick, onPick, focus, hl, view }) {
 const YD_LINE_COL = { Maersk: "#3B82F6", ONE: "#EC4899", "CMA CGM": "#1E3A8A", "Wan Hai": "#F97316", Evergreen: "#16A34A", COSCO: "#0EA5E9", MSC: "#A16207", "Yang Ming": "#7C3AED" };
 function YdBayView({ b, sel, onCont, placing, onSlot, hlFn, picked }) {
   const blk = YD_BLK[b]; ydReindex();
-  const cell = 30; /* 1 ô = 1 row = 1 cont (cont đặt vuông góc với line) */
+  const cell = 30; /* 1 row = 1 cont; hiển thị như cũ (chốt 17/12): row có cont 40'/45' rộng 2 ô, 20' rộng 1 ô */
+  const R = window.DD_CONT_REG || {}, lsz = (YD_LANESZ || new Map()).get(b), n40 = lsz ? [...lsz.values()].filter(v => v === "40").length : 0, n20 = lsz ? lsz.size - n40 : 0;
+  const wide = Array.from({ length: blk.rows }, (_, i) => { let w = null; for (let t = 1; t <= YD_TIERS; t++) { const no = ydAt(b, i + 1, 1, t); if (no && R[no]) { w = ydSz(R[no]) === 2; break; } } return w ?? (n40 > n20); });
+  const cols = wide.map(w => `${w ? cell * 2 + 2 : cell}px`).join(" ");
   const pickSlot = (pos) => { if (ydConfirmWarn(placing, pos)) onSlot(pos); };
   return (
     <div>
       <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>Mặt cắt line {b}: row 01–{ydPad(blk.rows)} (ngang) × tier 1–{YD_TIERS} (tier {YD_TIERS} trên cùng)</div>
       <div style={{ overflowX: "auto", paddingBottom: 6 }}>
-        <div style={{ display: "grid", gridTemplateColumns: `28px repeat(${blk.rows}, ${cell}px)`, gap: 2, width: "max-content" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `28px ${cols}`, gap: 2, width: "max-content" }}>
           <div className="mono muted" style={{ gridColumn: 1, gridRow: 1, fontSize: 9.5 }}>Row</div>{Array.from({ length: blk.rows }, (_, i) => <React.Fragment key={i}>
             <div className="mono muted" style={{ gridColumn: i + 2, gridRow: 1, fontSize: 9.5, textAlign: "center" }} title={`Row ${ydPad(i + 1)}`}>{ydPad(i + 1)}</div>
           </React.Fragment>)}
@@ -313,10 +316,10 @@ function YdBayView({ b, sel, onCont, placing, onSlot, hlFn, picked }) {
                 return (
                   <div key={bay} title={c ? `${c.lock ? "🔒 ĐANG KHOÁ · " : ""}${tlContFmt(c.no)} · ${c.type} · ${c.fe === "F" ? "Hàng" : "Rỗng"} · ${c.line} · ${ydLocStr(c.pos, c)}` : ok ? `Chọn ô ${ydLocStr({ b, bay, lane, tier }, placing)}${warn.length ? `\nCảnh báo: ${warn.join("; ")}` : ""}` : placing ? why : `${b}-${ydPad(bay)}-${lane}-${tier} · trống`}
                     onClick={() => c ? onCont(c.no) : ok && pickSlot({ b, bay, lane, tier })}
-                    style={{ gridColumn: bay + 1, gridRow: gr, height: cell, boxShadow: L === 2 ? "inset 0 0 0 2px rgba(15,23,42,.35)" : undefined, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
+                    style={{ gridColumn: bay + 1, gridRow: gr, height: cell, borderRadius: 3, background: bg, opacity: dim ? 0.25 : 1, cursor: c || ok ? "pointer" : "default", boxSizing: "border-box", border: is45 ? "2px dashed rgba(255,255,255,.9)" : undefined,
                       outline: isPick ? "3px solid #F59E0B" : isSel ? "2px solid #DC2626" : ok ? `1px dashed ${warn.length ? "#B45309" : "#16A34A"}` : "none", outlineOffset: -1,
                       color: "#fff", fontSize: 8.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Geist Mono',monospace" }}>
-                    {c ? <>{isPick ? "✓" : ""}{c.lock ? "🔒" : ""}<span style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.05 }}><span>{is45 ? "45" : L === 2 ? "40" : "20"}{c.fe === "E" ? "E" : ""}</span><span style={{ fontWeight: 500, opacity: .85, fontSize: 7.5 }}>{c.no.slice(-3)}</span></span></> : ""}
+                    {c ? <>{isPick ? "✓" : ""}{c.lock ? "🔒" : ""}{L === 2 ? <>{is45 ? "45" : "40"}{c.fe === "E" ? "E" : ""}<span style={{ fontWeight: 500, opacity: .85, marginLeft: 3 }}>{c.no.slice(-3)}</span></> : <span style={{ display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.05 }}><span>20{c.fe === "E" ? "E" : ""}</span><span style={{ fontWeight: 500, opacity: .85, fontSize: 7.5 }}>{c.no.slice(-3)}</span></span>}</> : ""}
                   </div>);
               })}
             </React.Fragment>); })}
@@ -326,7 +329,7 @@ function YdBayView({ b, sel, onCont, placing, onSlot, hlFn, picked }) {
         {Object.entries(YD_LINE_COL).map(([l, col]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: col, display: "inline-block" }}></i>{l}</span>)}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#BBF7D0", border: "1px dashed #16A34A", display: "inline-block" }}></i>Ô hợp lệ</span>}
         {placing && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i style={{ width: 9, height: 9, borderRadius: 2, background: "#FDE68A", border: "1px dashed #B45309", display: "inline-block" }}></i>Được xếp nhưng có cảnh báo</span>}
-        <span className="muted" style={{ marginLeft: "auto" }}>Vị trí đọc Line-Row-Tier (VD {b}-01-1) · cont đặt vuông góc với line: 1 row = 1 cont, 20' hay 40'/45' đều 1 row · 40' viền đậm, 45' viền nét đứt · chữ E = rỗng · số nhỏ = 3 số cuối cont</span>
+        <span className="muted" style={{ marginLeft: "auto" }}>Vị trí đọc Line-Row-Tier (VD {b}-01-1) · 1 row = 1 cont · cont 20' 1 ô, 40'/45' 2 ô · 45' viền nét đứt · chữ E = rỗng · số nhỏ = 3 số cuối cont</span>
       </div>
     </div>
   );

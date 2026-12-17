@@ -296,6 +296,7 @@ const DdApprovalsScreen = ({ go, ctx }) => {
                 <div><h3><span className="mono">{g.order}</span> · {o.date?.slice(0, 5)} {DD_SHIFTS[(o.shift || 1) - 1].label} · {ddCusShort(j.customer)} · {j.cargo}</h3>
                   <div className="sub">{g.recs.length} mẻ chờ duyệt · <b className="mono">{tlFmt(total)} {u}{ddLinesOn(j) ? ` · ${ddUnitsTxt(g.recs.flatMap(r => ddRecLines(r, j))) || "chưa có số đếm"}` : ""}</b> · tổ: {o.tally?.map(t => ddPerson(t).name).join(", ")} · cách ghi nhận: {DD_MEASURE[ddMeasure(j)]}</div></div>
                 <div className="row" style={{ gap: 6 }}>
+                  <DdShiftReportBtn o={o} small />
                   <button className="btn btn-sm" onClick={() => go("dd-job-detail", { id: j.id })}>Mở job</button>
                   <button className="btn btn-sm primary" onClick={() => { const ok = g.recs.filter(r => !r.review); const t = ok.reduce((x, r) => x + r.qty, 0); ok.forEach(r => r.status = "ok"); ddLogJob(j.id, `Duyệt sản lượng ${g.order}: ${tlFmt(t)} ${u}${ok.length < g.recs.length ? ` · ${g.recs.length - ok.length} dòng cần xem lại, chưa duyệt` : ""}`); refresh(`Đã duyệt ${tlFmt(t)} ${u} của ${g.order}`); }}><Icon name="check" size={12}/> Duyệt cả ca{g.recs.some(r => r.review) ? " (trừ dòng cần xem lại)" : ""}</button>
                 </div>
