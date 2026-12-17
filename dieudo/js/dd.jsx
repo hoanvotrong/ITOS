@@ -110,6 +110,78 @@ const DdItemSum = ({ j }) => {
         <td className="mono" style={{ textAlign: "right" }}>{ddQty(x.qty, "tấn")}{x.noQty ? <div className="muted" style={{ fontSize: 10.5, fontFamily: "inherit" }}>{x.noQty} dòng chưa tách khối lượng</div> : null}</td>
       </tr>)}</tbody></table>);
 };
+/* ---------- Tally Report cont theo mẫu VNL (chốt 17/12) ----------
+   4 loại, mỗi loại 1 file: hàng nhập, rỗng nhập (dùng mẫu hàng nhập), hàng xuất, rỗng xuất. Lấy theo lượt Gate In / Gate Out của tally
+   (bỏ bản ghi huỷ, bị trả lại). Job chưa xong thì ghi "TẠM TÍNH". Mẫu gốc ở dieudo/tpl/*.xlsx (đã bỏ dữ liệu mẫu). */
+const ddLoadExcelJS = () => new Promise((ok, no) => { if (window.ExcelJS) return ok(window.ExcelJS); const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"; sc.onload = () => ok(window.ExcelJS); sc.onerror = () => no(new Error("Không tải được thư viện Excel (cần mạng)")); document.head.appendChild(sc); });
+const DD_TREP = {
+  hang: { file: "tpl/tally-report-hang-nhap.xlsx", first: 17, cap: 65, box: "L8", total: "L13", lot: "J12", time: ["J8", "J9", "J10", "J11"],
+    row: (x) => [x.stt, x.no, x.iso, x.size, x.line, x.fe, x.wt, x.seal, x.time, x.plate, x.line, x.note] },
+  rong: { file: "tpl/tally-report-xuat-rong.xlsx", first: 17, cap: 24, box: "M8", total: "M13", lot: "I12", time: ["K8", "K9", "K10", "K11"],
+    row: (x) => [x.stt, x.no, x.iso, x.size, x.fe, x.wt, x.dest, x.line, x.time, null, null, x.plate, x.note] },
+};
+const DD_TREP_KINDS = [
+  { id: "hang-nhap", gate: "in", fe: "F", tpl: "hang", label: "Hàng nhập", box: "CONTS HÀNG", mode: "in" },
+  { id: "rong-nhap", gate: "in", fe: "E", tpl: "hang", label: "Rỗng nhập", box: "CONTS RỖNG", mode: "in" },
+  { id: "hang-xuat", gate: "out", fe: "F", tpl: "hang", label: "Hàng xuất", box: "CONTS HÀNG", mode: "out" },
+  { id: "rong-xuat", gate: "out", fe: "E", tpl: "rong", label: "Rỗng xuất", box: "CONTS RỖNG", mode: "out" },
+];
+const ddTrepRows = (j, k) => {
+  const seen = new Set();
+  return DD_RECORDS.filter(r => r.job === j.id && r.cont && r.gate === k.gate && r.status !== "void" && r.status !== "returned")
+    .sort((a, b) => String(a.at).slice(6, 10).concat(String(a.at).slice(3, 5), String(a.at).slice(0, 2), String(a.at).slice(11)).localeCompare(String(b.at).slice(6, 10).concat(String(b.at).slice(3, 5), String(b.at).slice(0, 2), String(b.at).slice(11))))
+    .map(r => ({ r, c: (j.conts || []).find(c => c.no === r.cont) || (window.DD_CONT_REG || {})[r.cont] || { no: r.cont } }))
+    .filter(({ r, c }) => (c.fe === "E" ? "E" : "F") === k.fe && !seen.has(r.cont) && seen.add(r.cont));
+};
+const ddTrepCount = (j) => Object.fromEntries(DD_TREP_KINDS.map(k => [k.id, ddTrepRows(j, k).length]));
+const ddTrepDec = (a) => { const m = a.match(/^([A-Z]+)(\d+)$/); return [m[1], +m[2]]; };
+/* giữ đúng n dòng dữ liệu, dời các ô gộp phía dưới (ExcelJS không tự dời) */
+const ddTrepResize = (ws, first, cap, n) => {
+  const want = Math.max(n, 1), d = want - cap; if (!d) return;
+  const at = first + cap, ms = (ws.model.merges || []).filter(r => ddTrepDec(r.split(":")[0])[1] >= at);
+  ms.forEach(r => ws.unMergeCells(r));
+  if (d > 0) ws.duplicateRow(first + cap - 1, d, true); else ws.spliceRows(first + want, -d);
+  ms.forEach(r => { const [a, b] = r.split(":").map(ddTrepDec); ws.mergeCells(`${a[0]}${a[1] + d}:${b[0]}${b[1] + d}`); });
+  if (ws.pageSetup.printArea) ws.pageSetup.printArea = ws.pageSetup.printArea.replace(/(\d+)$/, x => String(+x + d));
+  const end = +((ws.pageSetup.printArea || "").match(/(\d+)$/) || [0, 0])[1];
+  if (end) for (let r = end + 1; r <= ws.rowCount; r++) ws.getRow(r).eachCell(c => { c.value = null; });
+};
+const ddTallyReport = (j, kid) => ddLoadExcelJS().then(async ExcelJS => {
+  const k = DD_TREP_KINDS.find(x => x.id === kid), T = DD_TREP[k.tpl], rows = ddTrepRows(j, k);
+  const res = await fetch(`${T.file}?v=${window.DD_VER || ""}`); if (!res.ok) throw new Error("Không tải được file mẫu báo cáo");
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await res.arrayBuffer()); const ws = wb.worksheets[0];
+  const live = j.status === "running" || j.status === "planned";
+  const cus = ddCus(j.customer), cnt = { 20: 0, 40: 0, 45: 0 };
+  rows.forEach(({ c }) => { const s = ddContSize(c); if (cnt[s] != null) cnt[s]++; });
+  ws.getCell("C8").value = j.vessel && j.vessel !== "—" ? j.vessel : (k.mode === "out" && ddCDir(rows[0]?.c || {}, j) === "export" ? "XUẤT BÃI" : "");
+  ws.getCell("C9").value = j.location || ""; ws.getCell("C10").value = j.yard || ""; ws.getCell("C11").value = cus.shortName || cus.name || "";
+  ws.getCell("C12").value = `${k.mode === "in" ? "☑" : "☐"} Nhập\n Disch`; ws.getCell("C13").value = `${k.mode === "out" ? "☑" : "☐"} Xuất\n (Load)`;
+  const ats = rows.map(x => x.r.at).filter(Boolean);
+  const [arr, beg, end, dep] = T.time; ws.getCell(arr).value = j.from || ""; ws.getCell(beg).value = ats[0] || ""; ws.getCell(end).value = live ? "" : (ats[ats.length - 1] || ""); ws.getCell(dep).value = live ? "" : (j.to || "");
+  ws.getCell(T.lot).value = j.id;
+  ws.getCell(T.box).value = `${k.box}\n${[cnt[20], cnt[40], cnt[45]].map(n => String(n).padStart(2, "0")).join("/")}`;
+  ws.getCell(T.total).value = `TỔNG / ${rows.length} Box`;
+  if (live) { ws.getCell("A7").value = `TẠM TÍNH — job chưa hoàn thành · cập nhật ${ddNow()}`; ws.getCell("A7").font = { bold: true, color: { argb: "FFDC2626" } }; ws.getCell("A7").alignment = { horizontal: "center" }; }
+  ddTrepResize(ws, T.first, T.cap, rows.length);
+  for (let i = 0; i < Math.max(rows.length, 1); i++) { const row = ws.getRow(T.first + i); row.eachCell({ includeEmpty: true }, c => { c.value = null; }); }
+  rows.forEach(({ r, c }, i) => {
+    const vals = T.row({ stt: i + 1, no: c.no || r.cont, iso: c.iso || c.type || "", size: Number(ddContSize(c)) || "", fe: c.fe === "E" ? "MTY" : "FCL", wt: c.wt != null && c.wt !== "" ? Number(c.wt) : "",
+      seal: c.seal || "", dest: c.dest || "", line: DD_LINE_SHORT[c.line] || c.line || DD_LINE_SHORT[j.line] || j.line || "", time: r.at || "", plate: r.plate || c.truck || "",
+      note: [c.cond, c.booking ? `BK ${c.booking}` : ""].filter(Boolean).join(" · ") });
+    const row = ws.getRow(T.first + i); vals.forEach((v, q) => { if (v != null) row.getCell(q + 1).value = v; });
+  });
+  const buf = await wb.xlsx.writeBuffer();
+  const name = `TallyReport_${j.id}_${k.id.toUpperCase()}${live ? "_TAM-TINH" : ""}.xlsx`;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  return name;
+});
+/* Nút ở chi tiết job cont: mỗi loại có cont thì 1 nút, bấm tải 1 file */
+const DdTallyReportBtns = ({ j, flash }) => {
+  const n = ddTrepCount(j), ks = DD_TREP_KINDS.filter(k => n[k.id] > 0);
+  if (!ks.length) return <span className="muted" style={{ fontSize: 11.5 }}>Tally Report: chưa có cont qua cổng</span>;
+  return <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}><span className="muted" style={{ fontSize: 11.5 }}>Tally Report{j.status === "running" || j.status === "planned" ? " (tạm tính)" : ""}:</span>
+    {ks.map(k => <button key={k.id} className="btn btn-sm" onClick={() => ddTallyReport(j, k.id).then(nm => flash && flash(`Đã tải ${nm}`)).catch(e => alert(e.message))}><Icon name="download" size={12}/> {k.label} ({n[k.id]})</button>)}</span>;
+};
 /* Mã tài xế: 6 số ngẫu nhiên, không trùng mã của lệnh ca nào còn mở (DD_ORDERS khai báo phía dưới, chỉ gọi lúc chạy) */
 const ddDrvCode = () => {
   const used = new Set(DD_ORDERS.filter(o => !["done", "cancelled"].includes(o.status) && o.drvCode).map(o => o.drvCode));
@@ -1050,7 +1122,7 @@ const DdJobDetailScreen = ({ go, ctx }) => {
           )}
           {j.kind === "cont" && (
             <div className="card" style={{ marginBottom: 18 }}>
-              <div className="card-head"><div><h3>Danh sách container</h3><div className="sub">Nhập: xong khi gate in · xuất: xong khi gate out · KHTH đổi được hướng cont chưa gate</div></div></div>
+              <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}><div><h3>Danh sách container</h3><div className="sub">Nhập: xong khi gate in · xuất: xong khi gate out · KHTH đổi được hướng cont chưa gate</div></div><DdTallyReportBtns j={j} flash={flash} /></div>
               <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap" }}>{ddDirProgress(j).map(x => <div key={x.k} style={{ flex: "1 1 180px", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", padding: "8px 12px" }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><b>{DD_CONT_DIR[x.k]}</b><span className="mono">{x.done}/{x.total}</span></div><div style={{ height: 5, background: "var(--bg-sunken)", borderRadius: 3, marginTop: 6, overflow: "hidden" }}><div style={{ width: `${x.total ? Math.round(x.done / x.total * 100) : 0}%`, height: "100%", background: "var(--brand-ink)" }}></div></div>{x.inn != null && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Đã nhập bãi {x.inn}/{x.total} · đã xuất {x.done}/{x.total}</div>}{x.exp > x.n && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>còn thiếu {x.exp - x.n} cont trong danh sách</div>}</div>)}</div>
               <div style={{ padding: "0 16px 12px", maxWidth: 520 }}><div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Tổng hợp theo hiện trạng · cỡ cont (20' = 1 TEU · 40', 45' = 2 TEU · đã làm = đã gate theo hướng)</div><DdContSum j={j} /></div>
               {(j.removedConts || []).length > 0 && <div className="muted" style={{ padding: "0 16px 10px", fontSize: 11.5 }}>Đã xoá khỏi job {j.removedConts.length} cont: {j.removedConts.map(r => `${tlContFmt(r.no)} (${r.at.slice(0, 5)} · ${r.reason || "—"})`).join("; ")}</div>}
@@ -1572,4 +1644,4 @@ const DdModule = ({ onBack }) => {
   );
 };
 
-Object.assign(window, { ddLinesOn, ddItems, ddRecLines, ddUnitsTxt, ddLinesTxt, ddItemSum, ddAddItem, DdItemsEditor, DdItemSum, ddItemsClean, DD_CNT_UNITS, ddCntUnit, ddCntFmt, ddCntSum, ddJobCnt, ddCntProg, ddContWaits, ddYardOutCheck, ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });
+Object.assign(window, { ddTallyReport, DdTallyReportBtns, ddLinesOn, ddItems, ddRecLines, ddUnitsTxt, ddLinesTxt, ddItemSum, ddAddItem, DdItemsEditor, DdItemSum, ddItemsClean, DD_CNT_UNITS, ddCntUnit, ddCntFmt, ddCntSum, ddJobCnt, ddCntProg, ddContWaits, ddYardOutCheck, ddParseCont, ddContRow, ddContTemplate, DD_CONT_TPL, ddDirProgress, DD_DIR_ORDER, ddJobTouch, ddContBusy, ddJobHasRec, DD_TALLY_ACCS, ddTallyAcc, ddTallySvc, ddLoc, ddKhoDb, ddKhoTxOfJob, ddIsoToday, DD_KHO_KEY, ddUnit, DdModule, DD_JOBS, DD_ORDERS, DD_PEOPLE, ddPerson, ddSvc, ddCus, ddNoContractJobs, ddActiveContracts, DD_JOB_STATUS, ddNow });
