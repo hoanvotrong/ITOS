@@ -52,19 +52,23 @@ const ddUnitsTxt = (ls) => { const m = new Map(); ls.forEach(l => m.set(l.unit, 
 const ddLinesTxt = (ls, withQty) => ls.map(l => `${l.item} ${ddCntFmt(l.cnt)} ${l.unit}${withQty && l.qty != null ? ` (${ddQty(l.qty, "tấn")} t)` : ""}`).join(" · ");
 const ddLiveRecs = (j) => (typeof DD_RECORDS !== "undefined" ? DD_RECORDS : []).filter(r => r.job === j.id && !r.cont && !["void", "returned"].includes(r.status));
 /* Tổng hợp theo loại hàng + đơn vị: [{ item, unit, cnt, qty, noQty, plan, planQty, byTally }] */
-const ddItemSum = (j) => {
-  const m = new Map(), key = (i, u) => `${i}|${u}`;
-  ddItems(j).forEach(it => m.set(key(it.name, it.unit || ""), { item: it.name, unit: it.unit || "", cnt: 0, qty: 0, noQty: 0, plan: it.plan || null, planQty: it.planQty || null, byTally: !!it.byTally }));
-  ddLiveRecs(j).forEach(r => ddRecLines(r, j).forEach(l => {
-    const k = key(l.item, l.unit); if (!m.has(k)) m.set(k, { item: l.item, unit: l.unit, cnt: 0, qty: 0, noQty: 0, plan: null, planQty: null });
-    const x = m.get(k); x.cnt += Number(l.cnt) || 0; if (l.qty != null) x.qty += Number(l.qty) || 0; else x.noQty++;
+/* Gom theo tên loại hàng (không phân biệt hoa/thường, khoảng trắng) — đơn vị do tally chọn nên 1 loại có thể có nhiều đơn vị */
+const ddItemKey = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
+const ddItemSum = (j, recs) => { /* recs: chỉ tính các bản ghi này (VD báo cáo ca) — khi đó bỏ loại khai báo chưa có số */
+  const m = new Map();
+  const get = (name) => { const k = ddItemKey(name); if (!m.has(k)) m.set(k, { item: String(name).trim(), units: new Map(), cnt: 0, qty: 0, noQty: 0, byTally: false }); return m.get(k); };
+  if (!recs) ddItems(j).forEach(it => { const x = get(it.name); x.item = it.name; if (it.byTally) x.byTally = true; });
+  (recs || ddLiveRecs(j)).forEach(r => ddRecLines(r, j).forEach(l => {
+    const x = get(l.item), u = String(l.unit || "").trim(), c = Number(l.cnt) || 0;
+    x.cnt += c; x.units.set(u, (x.units.get(u) || 0) + c);
+    if (l.qty != null) x.qty += Number(l.qty) || 0; else x.noQty++;
   }));
-  return [...m.values()].filter(x => x.cnt || x.plan || x.planQty || ddItems(j).some(it => it.name === x.item));
+  return [...m.values()].map(x => ({ ...x, unit: [...x.units.keys()].join(", "), unitsTxt: [...x.units].filter(([, c]) => c).map(([u, c]) => `${ddCntFmt(c)} ${u}`.trim()).join(" · ") }));
 };
 /* Thêm loại hàng vào job (tally tự thêm khi lập job thiếu) */
 const ddAddItem = (j, name, unit, by) => {
   if (!j.items || !j.items.length) j.items = ddItems(j).map(x => ({ ...x }));
-  if (j.items.some(x => x.name.toLowerCase() === name.toLowerCase() && (x.unit || "") === (unit || ""))) return;
+  if (j.items.some(x => ddItemKey(x.name) === ddItemKey(name))) return;
   j.items.push({ name, unit: unit || "", byTally: true, by, at: ddNow() });
   ddJobLog(j, `Tally thêm loại hàng "${name}"${unit ? ` (${unit})` : ""}`, by);
 };
@@ -75,37 +79,35 @@ const DdItemsEditor = ({ items, onChange, cntMode, onMode }) => {
   return (
     <div style={{ gridColumn: "1 / -1" }}>
       <div className="row" style={{ gap: 10, alignItems: "center", marginBottom: 6 }}>
-        <b style={{ fontSize: 13 }}>Loại hàng · số đếm</b>
+        <b style={{ fontSize: 13 }}>Loại hàng</b>
         <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12.5, marginLeft: "auto" }}><input type="checkbox" checked={cntMode === "off"} onChange={e => onMode(e.target.checked ? "off" : "on")} />Hàng xá, không đếm (clinker, than, quặng…)</label>
       </div>
       {cntMode === "off" ? <div className="muted" style={{ fontSize: 12 }}>Tally chỉ ghi khối lượng (tấn) mỗi chuyến.</div> : (<>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Mỗi chuyến tally ghi từng dòng: loại hàng + số lượng + đơn vị (VD 5 cuộn) + khối lượng. Không khai thì tally dùng tên hàng làm loại và vẫn nhập số đếm; tally thêm được loại mới.</div>
-        <datalist id="dd-cnt-units">{DD_CNT_UNITS.map(u => <option key={u} value={u} />)}</datalist>
-        <table className="tbl" style={{ fontSize: 12.5 }}><thead><tr><th>Loại hàng</th><th style={{ width: 120 }}>Đơn vị đếm</th><th style={{ width: 110 }}>SL kế hoạch</th><th style={{ width: 120 }}>Tấn kế hoạch</th><th style={{ width: 40 }}></th></tr></thead>
-          <tbody>
-            {items.map((it, i) => <tr key={i}>
-              <td><input className="input" style={{ height: 30 }} value={it.name} placeholder="VD: Tôn trắng" onChange={e => up(i, "name", e.target.value)} />{it.byTally && <span className="badge accent" style={{ fontSize: 10.5 }}>Tally thêm</span>}</td>
-              <td><input className="input" style={{ height: 30 }} list="dd-cnt-units" value={it.unit || ""} placeholder="cuộn, cây rời…" onChange={e => up(i, "unit", e.target.value)} /></td>
-              <td><input className="input mono" style={{ height: 30 }} inputMode="numeric" value={it.plan || ""} placeholder="—" onChange={e => up(i, "plan", Number(e.target.value.replace(/\D/g, "")) || null)} /></td>
-              <td><DdQtyInput className="input mono" style={{ height: 30 }} value={it.planQty || 0} onChange={v => up(i, "planQty", v || null)} /></td>
-              <td><button className="btn btn-sm ghost" title="Bỏ dòng" onClick={() => onChange(items.filter((_, n) => n !== i))}>✕</button></td>
-            </tr>)}
-          </tbody></table>
-        <button className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => onChange([...items, { name: "", unit: "" }])}>+ Thêm loại hàng</button>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Chỉ khai tên loại hàng (VD Tôn trắng, Tôn đen). Mỗi chuyến tally chọn loại hàng rồi tự nhập số lượng + đơn vị đếm (VD 5 cuộn, 2 cây rời) + khối lượng. Không khai thì tally dùng tên hàng làm loại và vẫn nhập số đếm; tally thêm được loại mới.</div>
+        <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          {items.map((it, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <span className="mono muted" style={{ fontSize: 11.5 }}>{i + 1}.</span>
+            <input className="input" style={{ height: 30, width: 170 }} value={it.name} placeholder="VD: Tôn trắng" onChange={e => up(i, "name", e.target.value)} />
+            {it.byTally && <span className="badge accent" style={{ fontSize: 10.5 }}>Tally thêm</span>}
+            <button className="btn btn-sm ghost" title="Bỏ loại hàng" onClick={() => onChange(items.filter((_, n) => n !== i))}>✕</button>
+          </div>)}
+          <button className="btn btn-sm" onClick={() => onChange([...items, { name: "" }])}>+ Thêm loại hàng</button>
+        </div>
       </>)}
     </div>);
 };
-const ddItemsClean = (items) => items.map(x => ({ ...x, name: String(x.name || "").trim(), unit: String(x.unit || "").trim() })).filter(x => x.name);
+/* chỉ khai tên loại hàng (chốt 17/12) — đơn vị đếm do tally chọn khi nhập số lượng */
+const ddItemsClean = (items) => items.map(x => ({ name: String(x.name || "").trim(), ...(x.byTally ? { byTally: true, by: x.by, at: x.at } : {}) })).filter(x => x.name);
 
 /* Tổng hợp theo loại hàng ở chi tiết job */
 const DdItemSum = ({ j }) => {
   const rows = ddItemSum(j); if (!rows.length) return null;
   return (
     <table className="tbl" style={{ fontSize: 12.5 }}><thead><tr><th>Loại hàng</th><th style={{ textAlign: "right" }}>Số lượng</th><th style={{ textAlign: "right" }}>Khối lượng (tấn)</th></tr></thead>
-      <tbody>{rows.map(x => <tr key={x.item + x.unit}>
+      <tbody>{rows.map(x => <tr key={ddItemKey(x.item)}>
         <td>{x.item}{x.byTally && <span className="badge accent" style={{ marginLeft: 6, fontSize: 10.5 }}>Tally thêm</span>}</td>
-        <td className="mono" style={{ textAlign: "right" }}>{ddCntFmt(x.cnt)}{x.plan ? `/${ddCntFmt(x.plan)}` : ""} {x.unit}</td>
-        <td className="mono" style={{ textAlign: "right" }}>{ddQty(x.qty, "tấn")}{x.planQty ? `/${ddQty(x.planQty, "tấn")}` : ""}{x.noQty ? <div className="muted" style={{ fontSize: 10.5, fontFamily: "inherit" }}>{x.noQty} dòng cân xe chưa tách khối lượng</div> : null}</td>
+        <td className="mono" style={{ textAlign: "right" }}>{x.unitsTxt || "0"}</td>
+        <td className="mono" style={{ textAlign: "right" }}>{ddQty(x.qty, "tấn")}{x.noQty ? <div className="muted" style={{ fontSize: 10.5, fontFamily: "inherit" }}>{x.noQty} dòng chưa tách khối lượng</div> : null}</td>
       </tr>)}</tbody></table>);
 };
 /* Mã tài xế: 6 số ngẫu nhiên, không trùng mã của lệnh ca nào còn mở (DD_ORDERS khai báo phía dưới, chỉ gọi lúc chạy) */
@@ -1042,7 +1044,7 @@ const DdJobDetailScreen = ({ go, ctx }) => {
 
           {j.kind !== "cont" && ddLinesOn(j) && (
             <div className="card" style={{ marginBottom: 18 }}>
-              <div className="card-head"><div><h3>Tổng hợp theo loại hàng</h3><div className="sub">Số lượng / khối lượng tally ghi theo từng chuyến (không tính bản ghi huỷ, bị trả lại) · số sau "/" là kế hoạch</div></div></div>
+              <div className="card-head"><div><h3>Tổng hợp theo loại hàng</h3><div className="sub">Số lượng / khối lượng tally ghi theo từng chuyến (không tính bản ghi huỷ, bị trả lại) · gộp theo tên loại hàng</div></div></div>
               <div style={{ padding: "0 16px 14px" }}><DdItemSum j={j} /></div>
             </div>
           )}
