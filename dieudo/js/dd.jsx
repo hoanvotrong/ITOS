@@ -797,6 +797,9 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
   const [ct, setCt] = React.useState({}); /* sửa từng cont: { [no]: { type, booking, cond } } */
   const [del, setDel] = React.useState([]); /* cont xoá khỏi job (chốt 17/12): chỉ cont chưa gate in / out, chưa có bản ghi tally */
   const [reason, setReason] = React.useState("");
+  const [delText, setDelText] = React.useState(""); /* xoá nhiều (chốt 17/12): dán / nhập Excel danh sách cont cần xoá */
+  const [q, setQ] = React.useState("");
+  const [showDel, setShowDel] = React.useState(false);
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const isCont = j.kind === "cont";
   const openConts = isCont ? j.conts.filter(c => !ddContDone(c, j) && !c.closedAs) : [];
@@ -816,6 +819,11 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
     if (txt(was) !== txt(now) || (j.cntMode === "off") !== (f.cntMode === "off")) changes.push(`Loại hàng: ${txt(was)} → ${txt(now)}`);
   }
   const canDel = (c) => !c.gin && !c.gout && !(typeof DD_RECORDS !== "undefined" && DD_RECORDS.some(r => r.cont === c.no && r.job === j.id && r.status !== "void"));
+  const qq = q.trim().toUpperCase().replace(/\s+/g, "");
+  const shown = qq ? openConts.filter(c => [c.no, c.booking, c.type, c.cond].some(v => String(v || "").toUpperCase().replace(/\s+/g, "").includes(qq))) : openConts;
+  const shownDel = shown.filter(canDel).map(c => c.no);
+  const delParsed = [...new Set(delText.split(/\n/).map(x => x.replace(/\r/g, "")).filter(x => x.trim() && !ddIsHeaderLine(x)).map(x => { const m = x.toUpperCase().match(/[A-Z]{4}\s*\d{6}\s*\d/); const raw = m ? m[0].replace(/\s+/g, "") : ddParseCont(x).no; return ddContCheck(raw).no || String(raw || x).trim().toUpperCase().replace(/\s+/g, ""); }))].map(no => { const c = (j.conts || []).find(x => x.no === no); const why = !c ? "không có trong job" : !openConts.includes(c) ? "đã xong / đã đóng" : !canDel(c) ? "đã gate hoặc có bản ghi tally" : null; return { no, why }; });
+  const delOk = delParsed.filter(x => !x.why).map(x => x.no), delBad = delParsed.filter(x => x.why);
   if (del.length) changes.push(`Xoá ${del.length} cont khỏi job: ${del.map(tlContFmt).join(", ")}`);
   const needReason = j.status !== "planned" || del.length > 0;
   const total = changes.length + contChanges.length;
@@ -851,8 +859,28 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
       </div>
       {isCont && openConts.length > 0 && (<div style={{ marginTop: 12 }}>
         <div className="muted" style={{ marginBottom: 4 }}>Cont chưa xong ({openConts.length}) — sửa loại / booking / tình trạng · cont chưa gate bấm "Xoá" nếu không làm / đổi cont (đổi cont: xoá rồi thêm cont mới)</div>
+        <div style={{ border: "1px dashed var(--line)", borderRadius: 6, padding: 10, marginBottom: 8, background: "var(--bg-canvas)" }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Xoá theo danh sách <span className="opt" style={{ fontWeight: 400 }}>— dán số cont (mỗi dòng 1 cont) hoặc nhập từ Excel để chọn xoá hàng loạt</span></div>
+          <div className="row" style={{ gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <textarea className="textarea mono" rows={3} style={{ fontSize: 12, flex: 1, minWidth: 220 }} value={delText} onChange={e => setDelText(e.target.value)} placeholder="Mỗi dòng 1 số cont" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label className="btn btn-sm" style={{ cursor: "pointer" }}><Icon name="upload" size={12}/> Nhập từ Excel
+                <input type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} onChange={e => { const fl = e.target.files[0]; e.target.value = ""; if (!fl) return; ddReadContFile(fl).then(ls => setDelText(t => [t.trim(), ...ls.map(l => l.split(/\s+/)[0])].filter(Boolean).join("\n"))).catch(err => alert(err.message)); }} />
+              </label>
+              <button className="btn btn-sm" style={{ color: "var(--st-danger)" }} disabled={!delOk.length} onClick={() => { setDel(d => [...new Set([...d, ...delOk])]); setDelText(""); }}>Chọn xoá {delOk.length || ""} cont</button>
+              {delText.trim() && <button className="btn btn-sm ghost" onClick={() => setDelText("")}>Xoá ô</button>}
+            </div>
+          </div>
+          {delParsed.length > 0 && <div style={{ fontSize: 11.5, marginTop: 6 }}><b>{delOk.length}</b> cont chọn được{delBad.length > 0 && <span style={{ color: "var(--st-danger)" }}> · {delBad.length} không xoá được: {delBad.slice(0, 8).map(x => `${x.no} (${x.why})`).join("; ")}{delBad.length > 8 ? "…" : ""}</span>}</div>}
+        </div>
+        <div className="row" style={{ gap: 8, marginBottom: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <input className="input" style={{ height: 30, width: 240 }} value={q} onChange={e => setQ(e.target.value)} placeholder="Lọc theo số cont, booking, loại…" />
+          <span className="muted" style={{ fontSize: 11.5 }}>{q.trim() ? `${shown.length}/${openConts.length} cont` : `${openConts.length} cont`}</span>
+          {shownDel.length > 0 && <button className="btn btn-sm" style={{ color: "var(--st-danger)" }} disabled={shownDel.every(no => del.includes(no))} onClick={() => setDel(d => [...new Set([...d, ...shownDel])])}>Chọn xoá tất cả {q.trim() ? "cont đang lọc" : "cont chưa gate"} ({shownDel.length})</button>}
+          {shownDel.some(no => del.includes(no)) && <button className="btn btn-sm ghost" onClick={() => setDel(d => d.filter(no => !shownDel.includes(no)))}>Bỏ chọn {q.trim() ? "cont đang lọc" : "tất cả"}</button>}
+        </div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 6, maxHeight: 240, overflow: "auto" }}><table className="tbl"><thead><tr><th>Số cont</th><th>Loại</th><th>Booking</th><th>Tình trạng</th><th style={{ width: 70 }}></th></tr></thead>
-          <tbody>{openConts.map(c => { const v = ct[c.no] || {}; const up = (k, val) => setCt(x => ({ ...x, [c.no]: { ...(x[c.no] || {}), [k]: val } })); const gone = del.includes(c.no); return (
+          <tbody>{shown.map(c => { const v = ct[c.no] || {}; const up = (k, val) => setCt(x => ({ ...x, [c.no]: { ...(x[c.no] || {}), [k]: val } })); const gone = del.includes(c.no); return (
             <tr key={c.no} style={{ opacity: gone ? .45 : 1, textDecoration: gone ? "line-through" : undefined }}><td className="mono" style={{ fontSize: 12 }}>{tlContFmt(c.no)}</td>
               <td><select className="select" style={{ height: 26, fontSize: 11.5, width: 80 }} value={v.type ?? c.type} onChange={e => up("type", e.target.value)}>{[...new Set([...DD_CONT_TYPES, c.type])].map(t => <option key={t}>{t}</option>)}</select></td>
               <td><input className="input mono" style={{ height: 26, fontSize: 11.5, width: 130 }} value={v.booking ?? (c.booking || "")} onChange={e => up("booking", e.target.value.toUpperCase().replace(/\s+/g, ""))} /></td>
@@ -860,6 +888,10 @@ const DdJobEditPanel = ({ j, hasRec, onDone, onCancel }) => {
               <td>{canDel(c) ? <button className={`btn btn-sm ${gone ? "" : "ghost"}`} style={{ color: gone ? undefined : "var(--st-danger)" }} onClick={() => setDel(d => gone ? d.filter(x => x !== c.no) : [...d, c.no])}>{gone ? "Giữ lại" : "Xoá"}</button> : <span className="muted" style={{ fontSize: 11 }} title="Đã gate in / out hoặc có bản ghi tally — dùng Đóng sớm">đã gate</span>}</td></tr>); })}</tbody></table></div>
       </div>)}
       {needReason && <div className="field" style={{ marginTop: 10, marginBottom: 0 }}><label>Lý do sửa <span className="req">*</span> <span className="opt">— {del.length ? "bắt buộc khi xoá cont (VD: cont không làm, KH đổi cont)" : "job đang thực hiện"}</span></label><input className="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="VD: KH đổi tàu; bổ sung booking" /></div>}
+      {del.length > 0 && <div style={{ marginTop: 10, padding: "8px 10px", borderRadius: 6, background: "#FEF2F2", border: "1px solid #FECACA", fontSize: 12.5 }}>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}><b style={{ color: "#B91C1C" }}>Sẽ xoá {del.length} cont khỏi job</b><button className="btn btn-sm ghost" onClick={() => setShowDel(v => !v)}>{showDel ? "Ẩn danh sách" : "Xem danh sách"}</button><button className="btn btn-sm ghost" style={{ marginLeft: "auto" }} onClick={() => setDel([])}>Bỏ chọn hết</button></div>
+        {showDel && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{del.map(no => <span key={no} className="badge danger mono" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{tlContFmt(no)}<button title="Giữ lại cont này" onClick={() => setDel(d => d.filter(x => x !== no))} style={{ border: 0, background: "none", cursor: "pointer", color: "inherit", padding: 0, fontWeight: 700 }}>✕</button></span>)}</div>}
+      </div>}
       <div className="row" style={{ gap: 8, marginTop: 10, alignItems: "center" }}>
         <span className="muted" style={{ flex: 1 }}>{err ? <span style={{ color: "var(--st-danger)" }}>{err}</span> : total ? `${total} thay đổi sẽ ghi vào nhật ký job` : "Chưa có thay đổi"}</span>
         <button className="btn ghost btn-sm" onClick={onCancel}>Huỷ</button>
