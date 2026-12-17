@@ -402,11 +402,12 @@ const TlPhone = ({ me, offline, onChange }) => {
     const cv = cntIn ?? (orig && orig.cnt != null ? String(orig.cnt) : "");
     const cnt = cu && cv !== "" ? Number(cv) : null;
     /* các dòng hàng */
-    const tlNewLine = () => { const it = ddItems(job)[0]; return { item: it.name, cnt: "", unit: it.unit || "", qty: "" }; };
+    /* đơn vị đếm: tally tự chọn; gợi ý theo đơn vị đã dùng gần nhất cho loại hàng đó */
+    const tlLastUnit = (name) => { const hit = ddLiveRecs(job).flatMap(r => ddRecLines(r, job)).reverse().find(x => x.item === name && x.unit); return hit ? hit.unit : ""; };
+    const tlNewLine = () => { const it = ddItems(job)[0]; return { item: it.name, cnt: "", unit: it.unit || tlLastUnit(it.name), qty: "" }; };
     const origLs = orig ? ddRecLines(orig, job) : [];
     const lines = ln ?? (origLs.length ? origLs.map(l => ({ item: l.item, cnt: String(l.cnt ?? ""), unit: l.unit || "", qty: origLs.length > 1 && l.qty != null ? String(l.qty).replace(".", ",") : "" })) : [tlNewLine()]);
     const setLine = (i, p) => setLn(lines.map((x, n) => n === i ? { ...x, ...p } : x));
-    const isScale = (st.meth || ddMeasure(job)) === "scale" || !!st.w1;
     const chk = (() => {
       const r3 = (x) => Math.round(x * 1000) / 1000, T = st.qty || 0;
       const L = lines.map(l => ({ item: String(l.item || "").trim(), cnt: Number(l.cnt) || 0, unit: String(l.unit || "").trim(), qty: l.qty === "" || l.qty == null ? null : Number(String(l.qty).replace(",", ".")) }));
@@ -421,7 +422,7 @@ const TlPhone = ({ me, offline, onChange }) => {
       if (!blanks.length) return Math.abs(sum - T) > 0.0005 ? { ...res, err: `Tổng khối lượng các dòng ${tlFmt(sum)} ≠ ${tlFmt(T)} ${unit} của chuyến` } : res;
       if (sum > T + 0.0005) return { ...res, err: `Các dòng đã nhập ${tlFmt(sum)} vượt ${tlFmt(T)} ${unit} của chuyến` };
       if (blanks.length === 1) { const rest = r3(T - sum); if (!(rest > 0)) return { ...res, err: "Dòng để trống không còn khối lượng — xoá dòng hoặc sửa số" }; return { ...res, auto: blanks[0], rest, out: L.map((l, i) => i === blanks[0] ? { ...l, qty: rest } : l) }; }
-      return isScale ? res : { ...res, err: "Nhập khối lượng từng dòng (để trống tối đa 1 dòng — tự lấy phần còn lại)" };
+      return res;
     })();
     const needCnt = linesOn ? !!chk.err : (cu && cnt == null);
     const lsSame = (a, b) => JSON.stringify(a.map(l => [l.item, l.cnt, l.unit, l.qty])) === JSON.stringify(b.map(l => [l.item, Number(l.cnt), l.unit, l.qty]));
@@ -460,7 +461,7 @@ const TlPhone = ({ me, offline, onChange }) => {
               <div key={i} style={{ border: "1.5px solid #CBD5E1", borderRadius: 12, padding: 8, marginBottom: 8, background: "#fff" }}>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
                   <b style={{ fontSize: 13, color: "#64748B", width: 18 }}>{i + 1}.</b>
-                  <select className="select" style={{ flex: 1, height: 44, fontSize: 15 }} value={idx2 >= 0 ? String(idx2) : "__cur"} onChange={e => { const v = e.target.value; if (v === "__new") { const name = (window.prompt("Tên loại hàng mới (VD: Tôn đen):", "") || "").trim(); if (!name) return; ddAddItem(job, name, l.unit, me.id); onChange(); setLine(i, { item: name }); return; } if (v === "__cur") return; const it = its[Number(v)]; setLine(i, { item: it.name, unit: it.unit || l.unit }); }}>
+                  <select className="select" style={{ flex: 1, height: 44, fontSize: 15 }} value={idx2 >= 0 ? String(idx2) : "__cur"} onChange={e => { const v = e.target.value; if (v === "__new") { const name = (window.prompt("Tên loại hàng mới (VD: Tôn đen):", "") || "").trim(); if (!name) return; ddAddItem(job, name, "", me.id); onChange(); setLine(i, { item: name }); return; } if (v === "__cur") return; const it = its[Number(v)]; setLine(i, { item: it.name, unit: it.unit || tlLastUnit(it.name) || l.unit }); }}>
                     {idx2 < 0 && <option value="__cur">{l.item}</option>}
                     {its.map((x, n) => <option key={n} value={String(n)}>{x.name}{x.unit ? ` · ${x.unit}` : ""}</option>)}
                     <option value="__new">+ Loại hàng mới…</option>
@@ -469,12 +470,12 @@ const TlPhone = ({ me, offline, onChange }) => {
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: lines.length > 1 ? "1fr 1fr 1.2fr" : "1fr 1fr", gap: 6 }}>
                   <input className="input mono" inputMode="numeric" style={{ height: 48, fontSize: 20, fontWeight: 700, textAlign: "center" }} placeholder="Số lượng" value={l.cnt} onChange={e => setLine(i, { cnt: e.target.value.replace(/\D/g, "").slice(0, 6) })} />
-                  <input className="input" list="tl-units" style={{ height: 48, fontSize: 16 }} placeholder="Đơn vị" value={l.unit} onChange={e => setLine(i, { unit: e.target.value })} />
-                  {lines.length > 1 && <input className="input mono" inputMode="decimal" style={{ height: 48, fontSize: 17, textAlign: "right" }} placeholder={chk.auto === i ? `còn ${tlFmt(chk.rest)}` : isScale ? "tấn (không bắt buộc)" : "tấn"} value={l.qty} onChange={e => setLine(i, { qty: e.target.value.replace(/[^\d,.]/g, "").replace(".", ",").slice(0, 9) })} />}
+                  <input className="input" list="tl-units" style={{ height: 48, fontSize: 16 }} placeholder="Đơn vị (cuộn…)" value={l.unit} onChange={e => setLine(i, { unit: e.target.value })} />
+                  {lines.length > 1 && <input className="input mono" inputMode="decimal" style={{ height: 48, fontSize: 17, textAlign: "right" }} placeholder={chk.auto === i ? `còn ${tlFmt(chk.rest)}` : "tấn (tuỳ chọn)"} value={l.qty} onChange={e => setLine(i, { qty: e.target.value.replace(/[^\d,.]/g, "").replace(".", ",").slice(0, 9) })} />}
                 </div>
               </div>); })}
             <button className="tl-sec" style={{ width: "100%" }} onClick={() => setLn([...lines, tlNewLine()])}>+ Thêm loại hàng khác trên chuyến này</button>
-            {lines.length > 1 && <div className="tl-muted" style={{ marginTop: 6, fontSize: 12 }}>{isScale ? "Cân xe chỉ ra tổng chuyến: khối lượng từng dòng không bắt buộc; nếu nhập thì tổng các dòng phải bằng số cân. " : "Nhập khối lượng từng dòng; để trống 1 dòng thì tự lấy phần còn lại. "}Tổng chuyến {tlFmt(st.qty)} {unit}.</div>}
+            {lines.length > 1 && <div className="tl-muted" style={{ marginTop: 6, fontSize: 12 }}>Khối lượng từng loại không bắt buộc; nếu nhập đủ các dòng thì tổng phải bằng khối lượng chuyến, để trống 1 dòng thì tự lấy phần còn lại. Tổng chuyến {tlFmt(st.qty)} {unit}.</div>}
             {chk.err ? <div className="tl-tag warn" style={{ marginTop: 6, background: "#FEE2E2", color: "#B91C1C" }}>{chk.err}</div> : <div className="tl-tag" style={{ marginTop: 6 }}>{ddUnitsTxt(chk.out)}</div>}
           </div>}
           {cu && !linesOn && <div style={{ width: "100%", margin: "10px 0 4px" }}>
