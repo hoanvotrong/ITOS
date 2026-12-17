@@ -296,9 +296,23 @@ const TlPhone = ({ me, offline, onChange }) => {
       </div>
     </>);
   }
-  function undoCont(r) {
+  /* Huỷ bản ghi cont (chốt 17/12): huỷ được mọi bản ghi cont của mình, trừ khi cont đã có bước sau (VD đã Gate Out thì huỷ Gate Out trước rồi mới huỷ Gate In) */
+  function contLater(r) { const i = DD_RECORDS.indexOf(r); return DD_RECORDS.find((x, k) => k > i && x.cont === r.cont && x.job === r.job && x.status !== "void") || null; }
+  function canUndoCont(r) { return r.cont && r.by === me.id && r.status !== "void" && r.status !== "returned" && r.status !== "editReq" && !contLater(r); }
+  /* huỷ hết: bản ghi cont của mình, không bị chặn bởi bước sau của người khác (bước sau của mình được huỷ trước) */
+  function undoAllList() { return myRecs.filter(r => r.cont && r.status !== "returned" && r.status !== "editReq" && !DD_RECORDS.some((x, k) => k > DD_RECORDS.indexOf(r) && x.cont === r.cont && x.job === r.job && x.status !== "void" && x.by !== me.id)); }
+  function askUndo(r) { if (window.confirm(`Huỷ Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)} lúc ${r.at.slice(-5)}?`)) undoCont(r); }
+  function undoAllCont() {
+    const mine = undoAllList();
+    if (!mine.length || !window.confirm(`Huỷ hết ${mine.length} bản ghi cont của bạn trong ca này?\n\nCác cont quay về trạng thái chờ.`)) return;
+    const done = []; [...mine].reverse().forEach(r => { if (canUndoCont(r)) { undoCont(r, true); done.push(r); } }); const n = done.length;
+    if (n) ddJobLog(job, `${me.name} huỷ hết ${n} bản ghi cont (lệnh ${o.id}): ${done.map(r => `Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)} (${r.at.slice(-5)})`).join(", ")}`, me.id);
+    onChange(); toast(`Đã huỷ ${n} bản ghi cont`);
+  }
+  function undoCont(r, quiet) {
     const c = job.conts.find(x => x.no === r.cont); if (c) { if (r.gate === "in") delete c.gin; else delete c.gout; if (r.gate === ddContGate(c, job)) { c.status = "pending"; delete c.by; delete c.at; delete c.truck; } } window.ddGateUndo?.(r.cont);
-    r.status = "void"; job.actual = Math.max(0, job.actual - r.qty); onChange(); toast(`Đã huỷ Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}`);
+    r.status = "void"; r.voidAt = ddNow(); r.voidBy = me.id; job.actual = Math.max(0, job.actual - r.qty); if (quiet) return;
+    ddJobLog(job, `${me.name} huỷ Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)} (bản ghi ${r.at.slice(-5)} · lệnh ${r.order})`, me.id); onChange(); toast(`Đã huỷ Gate ${r.gate === "in" ? "In" : "Out"} ${tlContFmt(r.cont)}`);
   }
 
   /* ---------- BULK: chọn phương tiện ---------- */
@@ -713,6 +727,7 @@ const TlPhone = ({ me, offline, onChange }) => {
       <Bar title="Bản ghi ca" sub={`${o.id} · ${recs.length} bản ghi · ${tlFmt(caTotal, unit)} ${unit}`} back={() => go("order", { order: o.id })} />
       <div className="tl-scroll">
         {recs.length === 0 && <div className="tl-empty">Chưa có bản ghi</div>}
+        {undoAllList().length > 0 && <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, margin: "0 2px 8px" }}><span className="tl-muted" style={{ fontSize: 12 }}>{undoAllList().length} bản ghi cont của tôi</span><button className="tl-link" style={{ background: "#DC2626", color: "#fff", padding: "8px 12px" }} onClick={undoAllCont}>Huỷ hết</button></div>}
         {[...recs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
           <div key={r.id} className="tl-rec">
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -723,11 +738,11 @@ const TlPhone = ({ me, offline, onChange }) => {
             {r.status === "returned" ? <span className="tl-tag warn" style={{ margin: 0, background: "#FEE2E2", color: "#B91C1C" }}>VP trả lại</span>
               : r.status === "editReq" ? <span className="tl-tag warn" style={{ margin: 0 }}>Chờ duyệt sửa</span>
               : !mineR ? null
-              : r.cont ? (isLast ? <button className="tl-link" onClick={() => undoCont(r)}>Huỷ</button> : null)
+              : r.cont ? (canUndoCont(r) ? <button title="Huỷ bản ghi này" aria-label={`Huỷ ${tlContFmt(r.cont)}`} onClick={() => askUndo(r)} style={{ border: 0, background: "#DC2626", color: "#fff", fontWeight: 800, borderRadius: 8, width: 40, height: 36, fontSize: 16, cursor: "pointer", flexShrink: 0 }}>✖</button> : contLater(r) ? <span className="tl-muted" style={{ fontSize: 11.5, textAlign: "right", maxWidth: 110 }}>huỷ Gate {contLater(r).gate === "in" ? "In" : "Out"} trước</span> : null)
               : ddRecEditable(r, me.id) ? <button className="tl-link" onClick={() => { setPad(String(r.qty).replace(".", ",")); setLn(null); go("pad", { order: o.id, plate: r.plate, edit: r.id }); }}>Sửa</button>
               : r.status === "ok" ? <span className="tl-muted" style={{ fontSize: 12 }}>VP đã duyệt</span> : null}
           </div>); })}
-        <div className="tl-muted" style={{ padding: "10px 4px", fontSize: 12 }}>Bản ghi hàng rời của mình sửa được ngay khi văn phòng chưa duyệt — bản ghi có nhãn "Đã sửa", văn phòng xem được số cũ. Bản ghi cont: huỷ được lần gần nhất.</div>
+        <div className="tl-muted" style={{ padding: "10px 4px", fontSize: 12 }}>Bản ghi hàng rời của mình sửa được ngay khi văn phòng chưa duyệt — bản ghi có nhãn "Đã sửa", văn phòng xem được số cũ. Bản ghi cont: bấm ✖ để huỷ từng bản ghi của mình, hoặc "Huỷ hết" — cont quay về trạng thái chờ.</div>
       </div>
     </>);
   }
