@@ -87,6 +87,7 @@ const TlPhone = ({ me, offline, onChange }) => {
   const [np, setNp] = React.useState({ plate: "", owner: "" }); /* xe ngoài danh sách: tally tự nhập biển */
   const [vq, setVq] = React.useState(""); /* tìm biển số ở bước chọn xe */
   const [hq, setHq] = React.useState(""); /* tìm lệnh ca ở trang chủ */
+  const [rq, setRq] = React.useState(""); /* tìm cont / biển số ở Bản ghi ca */
   const [showDone, setShowDone] = React.useState(false);
   React.useEffect(() => { setVq(""); }, [st.s]);
   /* Lọc biển số: bỏ khoảng trắng / chấm / gạch, khớp một phần (VD gõ "611" ra 43C-611.08) */
@@ -724,12 +725,19 @@ const TlPhone = ({ me, offline, onChange }) => {
   /* ---------- RECORDS ---------- */
   if (st.s === "records" && o) {
     const lastMine = myRecs[myRecs.length - 1];
+    const rk = rq.replace(/[\s.\-]/g, "").toUpperCase();
+    const shownRecs = !rk ? recs : recs.filter(r => [r.cont, r.plate].some(x => String(x || "").replace(/[\s.\-]/g, "").toUpperCase().includes(rk)));
     body = (<>
       <Bar title="Bản ghi ca" sub={`${o.id} · ${recs.length} bản ghi · ${tlFmt(caTotal, unit)} ${unit}`} back={() => go("order", { order: o.id })} />
       <div className="tl-scroll">
+        {recs.length > 0 && <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 2px 8px" }}>
+          <input value={rq} onChange={e => setRq(e.target.value)} placeholder="Tìm số cont hoặc biển số…" style={{ flex: 1, minWidth: 0, padding: "10px 12px", fontSize: 15, border: "1px solid #CBD5E1", borderRadius: 10 }} />
+          {rq && <button className="tl-link" onClick={() => setRq("")}>Xoá</button>}</div>}
+        {rk && <div className="tl-muted" style={{ fontSize: 12, margin: "0 4px 8px" }}>{shownRecs.length}/{recs.length} bản ghi khớp “{rq.trim()}”</div>}
         {recs.length === 0 && <div className="tl-empty">Chưa có bản ghi</div>}
+        {rk && recs.length > 0 && shownRecs.length === 0 && <div className="tl-empty">Không có bản ghi khớp</div>}
         {undoAllList().length > 0 && <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, margin: "0 2px 8px" }}><span className="tl-muted" style={{ fontSize: 12 }}>{undoAllList().length} bản ghi cont của tôi</span><button className="tl-link" style={{ background: "#DC2626", color: "#fff", padding: "8px 12px" }} onClick={undoAllCont}>Huỷ hết</button></div>}
-        {[...recs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
+        {[...shownRecs].reverse().map(r => { const mineR = r.by === me.id; const isLast = r === lastMine; return (
           <div key={r.id} className="tl-rec">
             <div style={{ flex: 1, minWidth: 0 }}>
               <div>{r.cont ? <><b className="mono">{tlContFmt(r.cont)}</b> <span className="tl-muted">· Gate {r.gate === "in" ? "In" : "Out"}</span></> : <b>{tlFmt(r.qty)} {unit}{linesOn ? "" : cntT(r.cnt)}</b>} <span className="tl-muted">· {r.plate || (r.cont ? "—" : "")}{r.w1 ? ` · ${tlFmt(r.w1)} − ${tlFmt(r.w2)}` : ""}{r.billNo ? ` · bill ${r.billNo}` : ""}{r.src === "auto" ? " · từ cân" : ""}</span>{r.prev != null && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa · từ {tlFmt(r.prev)}</span>}{!r.prev && r.edited && <span className="tl-tag warn" style={{ margin: "0 0 0 6px", padding: "1px 7px", fontSize: 11 }}>Đã sửa</span>}</div>
