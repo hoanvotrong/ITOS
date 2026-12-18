@@ -115,9 +115,9 @@ const DdItemSum = ({ j }) => {
    (bỏ bản ghi huỷ, bị trả lại). Job chưa xong thì ghi "TẠM TÍNH". Mẫu gốc ở dieudo/tpl/*.xlsx (đã bỏ dữ liệu mẫu). */
 const ddLoadExcelJS = () => new Promise((ok, no) => { if (window.ExcelJS) return ok(window.ExcelJS); const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"; sc.onload = () => ok(window.ExcelJS); sc.onerror = () => no(new Error("Không tải được thư viện Excel (cần mạng)")); document.head.appendChild(sc); });
 const DD_TREP = {
-  hang: { file: "tpl/tally-report-hang-nhap.xlsx", first: 17, cap: 65, box: "L8", total: "L13", lot: "J12", time: ["J8", "J9", "J10", "J11"],
+  hang: { file: "tpl/tally-report-hang-nhap.xlsx", first: 17, cap: 64, h: 31.5, box: "L8", total: "L13", lot: "J12", time: ["J8", "J9", "J10", "J11"],
     row: (x) => [x.stt, x.no, x.iso, x.size, x.line, x.fe, x.wt, x.seal, x.time, x.plate, x.line, x.note] },
-  rong: { file: "tpl/tally-report-xuat-rong.xlsx", first: 17, cap: 24, box: "M8", total: "M13", lot: "I12", time: ["K8", "K9", "K10", "K11"],
+  rong: { file: "tpl/tally-report-xuat-rong.xlsx", first: 17, cap: 23, h: 36, span: ["I", "K"], box: "M8", total: "M13", lot: "I12", time: ["K8", "K9", "K10", "K11"],
     row: (x) => [x.stt, x.no, x.iso, x.size, x.fe, x.wt, x.dest, x.line, x.time, null, null, x.plate, x.note] },
 };
 const DD_TREP_KINDS = [
@@ -136,8 +136,14 @@ const ddTrepRows = (j, k) => {
 const ddTrepCount = (j) => Object.fromEntries(DD_TREP_KINDS.map(k => [k.id, ddTrepRows(j, k).length]));
 const ddTrepDec = (a) => { const m = a.match(/^([A-Z]+)(\d+)$/); return [m[1], +m[2]]; };
 /* giữ đúng n dòng dữ liệu, dời các ô gộp phía dưới (ExcelJS không tự dời) */
-const ddTrepResize = (ws, first, cap, n) => {
-  const want = Math.max(n, 1), d = want - cap; if (!d) return;
+const ddTrepResize = (ws, T, n) => {
+  const { first, cap } = T, want = Math.max(n, 1), d = want - cap;
+  /* mẫu ẩn sẵn một phần dòng dữ liệu → mở lại, đặt chiều cao chuẩn, gộp ô Thời gian (mẫu rỗng) */
+  const fix = () => { for (let r = first; r < first + want; r++) { const row = ws.getRow(r); row.hidden = false; row.height = T.h;
+    if (T.span && !ws.getCell(`${T.span[0]}${r}`).isMerged) { const cs = [], c0 = T.span[0].charCodeAt(0), c1 = T.span[1].charCodeAt(0);
+      for (let q = c0; q <= c1; q++) cs.push(JSON.parse(JSON.stringify(ws.getCell(String.fromCharCode(q) + r).style || {})));
+      ws.mergeCells(`${T.span[0]}${r}:${T.span[1]}${r}`); cs.forEach((st, i) => { ws.getCell(String.fromCharCode(c0 + i) + r).style = st; }); } } }; /* gộp xong trả lại viền từng ô */
+  if (!d) return fix();
   const at = first + cap, ms = (ws.model.merges || []).filter(r => ddTrepDec(r.split(":")[0])[1] >= at);
   ms.forEach(r => ws.unMergeCells(r));
   if (d > 0) ws.duplicateRow(first + cap - 1, d, true); else ws.spliceRows(first + want, -d);
@@ -145,6 +151,7 @@ const ddTrepResize = (ws, first, cap, n) => {
   if (ws.pageSetup.printArea) ws.pageSetup.printArea = ws.pageSetup.printArea.replace(/(\d+)$/, x => String(+x + d));
   const end = +((ws.pageSetup.printArea || "").match(/(\d+)$/) || [0, 0])[1];
   if (end) for (let r = end + 1; r <= ws.rowCount; r++) ws.getRow(r).eachCell(c => { c.value = null; });
+  fix();
 };
 const ddTallyReport = (j, kid) => ddLoadExcelJS().then(async ExcelJS => {
   const k = DD_TREP_KINDS.find(x => x.id === kid), T = DD_TREP[k.tpl], rows = ddTrepRows(j, k);
@@ -154,20 +161,21 @@ const ddTallyReport = (j, kid) => ddLoadExcelJS().then(async ExcelJS => {
   const cus = ddCus(j.customer), cnt = { 20: 0, 40: 0, 45: 0 };
   rows.forEach(({ c }) => { const s = ddContSize(c); if (cnt[s] != null) cnt[s]++; });
   ws.getCell("C8").value = j.vessel && j.vessel !== "—" ? j.vessel : (k.mode === "out" && ddCDir(rows[0]?.c || {}, j) === "export" ? "XUẤT BÃI" : "");
-  ws.getCell("C9").value = j.location || ""; ws.getCell("C10").value = j.yard || ""; ws.getCell("C11").value = cus.shortName || cus.name || "";
+  ws.getCell("C9").value = ""; ws.getCell("C10").value = j.location || ""; ws.getCell("C11").value = cus.shortName || cus.name || "";
   ws.getCell("C12").value = `${k.mode === "in" ? "☑" : "☐"} Nhập\n Disch`; ws.getCell("C13").value = `${k.mode === "out" ? "☑" : "☐"} Xuất\n (Load)`;
   const ats = rows.map(x => x.r.at).filter(Boolean);
-  const [arr, beg, end, dep] = T.time; ws.getCell(arr).value = j.from || ""; ws.getCell(beg).value = ats[0] || ""; ws.getCell(end).value = live ? "" : (ats[ats.length - 1] || ""); ws.getCell(dep).value = live ? "" : (j.to || "");
+  const [arr, beg, end, dep] = T.time; ws.getCell(arr).value = j.from || ""; ws.getCell(beg).value = ats[0] || ""; ws.getCell(end).value = live ? "" : (ats[ats.length - 1] || ""); ws.getCell(dep).value = live ? "" : String(ats[ats.length - 1] || "").slice(0, 10);
   ws.getCell(T.lot).value = j.id;
   ws.getCell(T.box).value = `${k.box}\n${[cnt[20], cnt[40], cnt[45]].map(n => String(n).padStart(2, "0")).join("/")}`;
   ws.getCell(T.total).value = `TỔNG / ${rows.length} Box`;
   if (live) { ws.getCell("A7").value = `TẠM TÍNH — job chưa hoàn thành · cập nhật ${ddNow()}`; ws.getCell("A7").font = { bold: true, color: { argb: "FFDC2626" } }; ws.getCell("A7").alignment = { horizontal: "center" }; }
-  ddTrepResize(ws, T.first, T.cap, rows.length);
+  ddTrepResize(ws, T, rows.length);
+  ws.eachRow(row => row.eachCell(c => { if (c.numFmt && c.numFmt.includes("Phú Mỹ")) c.numFmt = c.numFmt.replace("Phú Mỹ", "HCM"); }));
   for (let i = 0; i < Math.max(rows.length, 1); i++) { const row = ws.getRow(T.first + i); row.eachCell({ includeEmpty: true }, c => { c.value = null; }); }
   rows.forEach(({ r, c }, i) => {
     const vals = T.row({ stt: i + 1, no: c.no || r.cont, iso: c.iso || c.type || "", size: Number(ddContSize(c)) || "", fe: c.fe === "E" ? "MTY" : "FCL", wt: c.wt != null && c.wt !== "" ? Number(c.wt) : "",
-      seal: c.seal || "", dest: c.dest || "", line: DD_LINE_SHORT[c.line] || c.line || DD_LINE_SHORT[j.line] || j.line || "", time: r.at || "", plate: r.plate || c.truck || "",
-      note: [c.cond, c.booking ? `BK ${c.booking}` : ""].filter(Boolean).join(" · ") });
+      seal: c.seal || "", dest: c.dest || "", line: String(DD_LINE_SHORT[c.line] || c.line || DD_LINE_SHORT[j.line] || j.line || "").toUpperCase(), time: r.at || "", plate: r.plate || c.truck || "",
+      note: [c.cond, c.booking ? (/^BK/i.test(c.booking) ? c.booking : `BK ${c.booking}`) : ""].filter(Boolean).join(" · ") });
     const row = ws.getRow(T.first + i); vals.forEach((v, q) => { if (v != null) row.getCell(q + 1).value = v; });
   });
   const buf = await wb.xlsx.writeBuffer();
