@@ -11,7 +11,7 @@ const personById = id => PEOPLE.find(p => p.id === id);
 
 /* ============================================================
  * OCC — Operations Command Center (BOD view)
- * Xuất tự động từ database ETVNL lúc 2026-12-23 14:00 bởi scripts/export-occ-data.ps1
+ * Xuất tự động từ database ETVNL lúc 2026-12-24 09:34 bởi scripts/export-occ-data.ps1
  * Chạy lại script này để làm mới. XEM GHI CHÚ TODO rải rác bên dưới —
  * vài field (revenue, contract, pic, progress %, phân loại tug task)
  * còn là giá trị tạm/ước lượng, cần bổ sung nguồn dữ liệu thật.
@@ -23,9 +23,9 @@ const OCC_WINDOW = {
     "endDay":  123,
     "month":  12,
     "year":  2026,
-    "todayDate":  23,
-    "todayCol":  84,
-    "todayHour":  14
+    "todayDate":  24,
+    "todayCol":  85,
+    "todayHour":  9.57
 };
 
 const OCC_BERTHS = [
@@ -392,6 +392,46 @@ const OCC_EQUIPMENT = [
         "id":  "TRUCK-X89",
         "name":  "72C-13902",
         "detail":  "72C-13902",
+        "status":  "ONLINE",
+        "category":  "7. Xe đầu kéo",
+        "offlineSince":  ""
+    },
+    {
+        "id":  "TRUCK-X90",
+        "name":  "50F-17892 [HOWO]",
+        "detail":  "50F-17892",
+        "status":  "ONLINE",
+        "category":  "7. Xe đầu kéo",
+        "offlineSince":  ""
+    },
+    {
+        "id":  "TRUCK-X91",
+        "name":  "50F-17948 [HOWO]",
+        "detail":  "50F-17948",
+        "status":  "ONLINE",
+        "category":  "7. Xe đầu kéo",
+        "offlineSince":  ""
+    },
+    {
+        "id":  "TRUCK-X92",
+        "name":  "50E-98157 [HOWO]",
+        "detail":  "50E-98157",
+        "status":  "ONLINE",
+        "category":  "7. Xe đầu kéo",
+        "offlineSince":  ""
+    },
+    {
+        "id":  "TRUCK-X93",
+        "name":  "50E-98178 [HOWO]",
+        "detail":  "50E-98178",
+        "status":  "ONLINE",
+        "category":  "7. Xe đầu kéo",
+        "offlineSince":  ""
+    },
+    {
+        "id":  "TRUCK-X94",
+        "name":  "50E-98334 [HOWO]",
+        "detail":  "50E-98334",
         "status":  "ONLINE",
         "category":  "7. Xe đầu kéo",
         "offlineSince":  ""
@@ -2922,43 +2962,43 @@ const OCC_JOBS = [
                           {
                               "type":  "tug",
                               "id":  "VNL 03",
-                              "from":  "2026-12-23 08:30",
-                              "to":  "2026-12-23 09:00",
+                              "from":  "2026-12-23 08:15",
+                              "to":  "2026-12-23 08:55",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
                               "type":  "tug",
                               "id":  "VNL 05",
-                              "from":  "2026-12-23 08:30",
-                              "to":  "2026-12-23 09:00",
+                              "from":  "2026-12-23 08:15",
+                              "to":  "2026-12-23 08:55",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
                               "type":  "tug",
                               "id":  "VNL 03",
-                              "from":  "2026-12-23 07:30",
-                              "to":  "2026-12-23 08:30",
+                              "from":  "2026-12-23 06:45",
+                              "to":  "2026-12-23 07:55",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
                               "type":  "tug",
                               "id":  "VNL 05",
-                              "from":  "2026-12-23 07:30",
-                              "to":  "2026-12-23 08:30",
+                              "from":  "2026-12-23 06:45",
+                              "to":  "2026-12-23 07:55",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
                               "type":  "tug",
                               "id":  "VNL 03",
-                              "from":  "2026-12-23 07:00",
-                              "to":  "2026-12-23 07:30",
+                              "from":  "2026-12-23 06:00",
+                              "to":  "2026-12-23 06:45",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
                               "type":  "tug",
                               "id":  "VNL 05",
-                              "from":  "2026-12-23 07:00",
-                              "to":  "2026-12-23 07:30",
+                              "from":  "2026-12-23 06:00",
+                              "to":  "2026-12-23 06:45",
                               "role":  "Hỗ trợ cập/rời phao"
                           },
                           {
@@ -3275,19 +3315,19 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "VIET THUAN 235-05 - rời",
-                             "status":  "planned",
+                             "status":  "in_progress",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "VNL08 - rời (BP02 -\u003e BP05)",
-                             "status":  "planned",
+                             "status":  "in_progress",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "EPIC 05 - cập",
-                             "status":  "planned",
+                             "status":  "in_progress",
                              "isMain":  false
                          }
                      ],
@@ -3636,6 +3676,13 @@ const OCC_JOBS = [
                           {
                               "type":  "tug",
                               "id":  "VNL 03",
+                              "from":  "2026-12-23 19:45",
+                              "to":  "2026-12-23 20:25",
+                              "role":  "Hỗ trợ cập/rời phao"
+                          },
+                          {
+                              "type":  "tug",
+                              "id":  "VNL 03",
                               "from":  "2026-12-22 14:15",
                               "to":  "2026-12-22 15:05",
                               "role":  "Hỗ trợ cập/rời phao"
@@ -3703,7 +3750,7 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "HAI DANG 68 - rời",
-                             "status":  "planned",
+                             "status":  "in_progress",
                              "isMain":  false
                          }
                      ],
@@ -17450,62 +17497,75 @@ const OCC_JOBS = [
 
 const OCC_DVHH = [
     {
+        "id":  "DV-30532",
+        "title":  "Lai dắt TTM HARVEST",
+        "from":  "2026-12-24 15:30",
+        "to":  "2026-12-24 16:30",
+        "tugs":  [
+                     "VNL EXPLORER",
+                     "VNL RUBY"
+                 ],
+        "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
+        "status":  "planned",
+        "revenue":  "0 ₫"
+    },
+    {
         "id":  "DV-30530",
         "title":  "Lai dắt DERYOUNG SUNBRIGHT",
-        "from":  "2026-12-23 19:00",
-        "to":  "2026-12-23 19:30",
+        "from":  "2026-12-23 18:30",
+        "to":  "2026-12-23 19:15",
         "tugs":  [
                      "VNL 05",
-                     "VNL 07"
+                     "VNL RUBY"
                  ],
         "customer":  "VOSA SAIGON",
-        "status":  "planned",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
         "id":  "DV-30529",
         "title":  "Lai dắt VNL08",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "tugs":  [
                      "VNL 03",
                      "VNL 05",
                      "VNL 07"
                  ],
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
         "id":  "DV-30528",
         "title":  "Lai dắt ORION GLOBE",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 15:00",
+        "from":  "2026-12-23 13:55",
+        "to":  "2026-12-23 14:55",
         "tugs":  [
                      "VNL EXPLORER",
                      "VNL RUBY"
                  ],
         "customer":  "CÔNG TY CP CẢNG TỔNG HỢP THỊ VẢI (ODA)",
-        "status":  "in_progress",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
         "id":  "DV-30527",
         "title":  "Lai dắt MACALLAN 11 \u0026 CORTON",
-        "from":  "2026-12-23 15:00",
-        "to":  "2026-12-23 15:30",
+        "from":  "2026-12-23 13:25",
+        "to":  "2026-12-23 14:20",
         "tugs":  [
                      "VNL 03"
                  ],
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI AN BÌNH",
-        "status":  "planned",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
         "id":  "DV-30526",
         "title":  "Lai dắt MACALLAN 16 \u0026 RAUSAN",
-        "from":  "2026-12-23 07:00",
-        "to":  "2026-12-23 07:30",
+        "from":  "2026-12-23 06:40",
+        "to":  "2026-12-23 07:20",
         "tugs":  [
                      "VNL VOYAGER"
                  ],
@@ -17516,8 +17576,8 @@ const OCC_DVHH = [
     {
         "id":  "DV-30522",
         "title":  "Lai dắt YONG SHENG 151",
-        "from":  "2026-12-23 06:30",
-        "to":  "2026-12-23 07:00",
+        "from":  "2026-12-23 07:10",
+        "to":  "2026-12-23 07:50",
         "tugs":  [
                      "VNL 07",
                      "VNL EXPLORER"
@@ -17536,20 +17596,20 @@ const OCC_DVHH = [
                      "VNL EXPLORER"
                  ],
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
-        "status":  "planned",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
         "id":  "DV-30518",
         "title":  "Lai dắt GANGES",
-        "from":  "2026-12-23 14:30",
-        "to":  "2026-12-23 15:30",
+        "from":  "2026-12-23 14:10",
+        "to":  "2026-12-23 15:05",
         "tugs":  [
-                     "VNL EXPLORER",
+                     "VNL FUTURE",
                      "VNL VOYAGER"
                  ],
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
@@ -17568,14 +17628,14 @@ const OCC_DVHH = [
     {
         "id":  "DV-30516",
         "title":  "Lai dắt ZIM RUBY",
-        "from":  "2026-12-23 15:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 15:15",
+        "to":  "2026-12-23 16:15",
         "tugs":  [
                      "VNL FUTURE",
-                     "VNL RUBY"
+                     "VNL VOYAGER"
                  ],
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "completed",
         "revenue":  "0 ₫"
     },
     {
@@ -23990,142 +24050,178 @@ const OCC_TUG_TASK_TYPES = {
 
 const OCC_TUG_TASKS = [
     {
+        "id":  "TT-30532-1",
+        "tugId":  "VNL EXPLORER",
+        "from":  "2026-12-24 15:30",
+        "to":  "2026-12-24 16:30",
+        "type":  "tow_in",
+        "vessel":  "TTM HARVEST",
+        "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
+        "status":  "planned",
+        "revenue":  "0 ₫",
+        "dvhhId":  "DV-30532"
+    },
+    {
+        "id":  "TT-30532-2",
+        "tugId":  "VNL RUBY",
+        "from":  "2026-12-24 15:30",
+        "to":  "2026-12-24 16:30",
+        "type":  "tow_in",
+        "vessel":  "TTM HARVEST",
+        "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
+        "status":  "planned",
+        "revenue":  "0 ₫",
+        "dvhhId":  "DV-30532"
+    },
+    {
+        "id":  "TT-30531-1",
+        "tugId":  "VNL 03",
+        "from":  "2026-12-23 19:45",
+        "to":  "2026-12-23 20:25",
+        "type":  "tow_in",
+        "vessel":  "HAI DANG 68",
+        "customer":  "CÔNG TY TNHH VẬN TẢI VÀ THƯƠNG MẠI MTP",
+        "status":  "done",
+        "revenue":  "0 ₫",
+        "linkJobId":  "2612-030"
+    },
+    {
         "id":  "TT-30530-1",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 19:00",
-        "to":  "2026-12-23 19:30",
+        "from":  "2026-12-23 18:30",
+        "to":  "2026-12-23 19:15",
         "type":  "tow_in",
         "vessel":  "DERYOUNG SUNBRIGHT",
         "customer":  "VOSA SAIGON",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30530"
     },
     {
         "id":  "TT-30530-2",
-        "tugId":  "VNL 07",
-        "from":  "2026-12-23 19:00",
-        "to":  "2026-12-23 19:30",
+        "tugId":  "VNL RUBY",
+        "from":  "2026-12-23 18:30",
+        "to":  "2026-12-23 19:15",
         "type":  "tow_in",
         "vessel":  "DERYOUNG SUNBRIGHT",
         "customer":  "VOSA SAIGON",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30530"
     },
     {
         "id":  "TT-30529-1",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30529-2",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30529-3",
         "tugId":  "VNL 07",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30529-4",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30529-5",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30529-6",
         "tugId":  "VNL 07",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 17:30",
+        "to":  "2026-12-23 18:15",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30529"
     },
     {
         "id":  "TT-30528-1",
         "tugId":  "VNL EXPLORER",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 15:00",
+        "from":  "2026-12-23 13:55",
+        "to":  "2026-12-23 14:55",
         "type":  "tow_in",
         "vessel":  "ORION GLOBE",
         "customer":  "CÔNG TY CP CẢNG TỔNG HỢP THỊ VẢI (ODA)",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30528"
     },
     {
         "id":  "TT-30528-2",
         "tugId":  "VNL RUBY",
-        "from":  "2026-12-23 14:00",
-        "to":  "2026-12-23 15:00",
+        "from":  "2026-12-23 13:55",
+        "to":  "2026-12-23 14:55",
         "type":  "tow_in",
         "vessel":  "ORION GLOBE",
         "customer":  "CÔNG TY CP CẢNG TỔNG HỢP THỊ VẢI (ODA)",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30528"
     },
     {
         "id":  "TT-30527-1",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 15:00",
-        "to":  "2026-12-23 15:30",
+        "from":  "2026-12-23 13:25",
+        "to":  "2026-12-23 14:20",
         "type":  "tow_in",
         "vessel":  "MACALLAN 11 \u0026 CORTON",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI AN BÌNH",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30527"
     },
     {
         "id":  "TT-30526-1",
         "tugId":  "VNL VOYAGER",
-        "from":  "2026-12-23 07:00",
-        "to":  "2026-12-23 07:30",
+        "from":  "2026-12-23 06:40",
+        "to":  "2026-12-23 07:20",
         "type":  "tow_in",
         "vessel":  "MACALLAN 16 \u0026 RAUSAN",
         "customer":  "CÔNG TY TNHH VẬN TẢI BIỂN LONG THANH",
@@ -24136,8 +24232,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30525-1",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 08:30",
-        "to":  "2026-12-23 09:00",
+        "from":  "2026-12-23 08:15",
+        "to":  "2026-12-23 08:55",
         "type":  "tow_in",
         "vessel":  "EPIC 05",
         "customer":  "CÔNG TY TNHH THƯƠNG MẠI VẬN TẢI VIỆT TÍN",
@@ -24148,8 +24244,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30525-2",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 08:30",
-        "to":  "2026-12-23 09:00",
+        "from":  "2026-12-23 08:15",
+        "to":  "2026-12-23 08:55",
         "type":  "tow_in",
         "vessel":  "EPIC 05",
         "customer":  "CÔNG TY TNHH THƯƠNG MẠI VẬN TẢI VIỆT TÍN",
@@ -24160,8 +24256,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30524-1",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 07:30",
-        "to":  "2026-12-23 08:30",
+        "from":  "2026-12-23 06:45",
+        "to":  "2026-12-23 07:55",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
@@ -24172,8 +24268,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30524-2",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 07:30",
-        "to":  "2026-12-23 08:30",
+        "from":  "2026-12-23 06:45",
+        "to":  "2026-12-23 07:55",
         "type":  "tow_in",
         "vessel":  "VNL08",
         "customer":  "VINA LOGISTICS CORPORATION",
@@ -24184,8 +24280,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30523-1",
         "tugId":  "VNL 03",
-        "from":  "2026-12-23 07:00",
-        "to":  "2026-12-23 07:30",
+        "from":  "2026-12-23 06:00",
+        "to":  "2026-12-23 06:45",
         "type":  "tow_in",
         "vessel":  "VIET THUAN 235-05",
         "customer":  "CÔNG TY TNHH THƯƠNG MẠI VẬN TẢI VIỆT TÍN",
@@ -24196,8 +24292,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30523-2",
         "tugId":  "VNL 05",
-        "from":  "2026-12-23 07:00",
-        "to":  "2026-12-23 07:30",
+        "from":  "2026-12-23 06:00",
+        "to":  "2026-12-23 06:45",
         "type":  "tow_in",
         "vessel":  "VIET THUAN 235-05",
         "customer":  "CÔNG TY TNHH THƯƠNG MẠI VẬN TẢI VIỆT TÍN",
@@ -24208,8 +24304,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30522-1",
         "tugId":  "VNL 07",
-        "from":  "2026-12-23 06:30",
-        "to":  "2026-12-23 07:00",
+        "from":  "2026-12-23 07:10",
+        "to":  "2026-12-23 07:50",
         "type":  "tow_in",
         "vessel":  "YONG SHENG 151",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
@@ -24220,8 +24316,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30522-2",
         "tugId":  "VNL EXPLORER",
-        "from":  "2026-12-23 06:30",
-        "to":  "2026-12-23 07:00",
+        "from":  "2026-12-23 07:10",
+        "to":  "2026-12-23 07:50",
         "type":  "tow_in",
         "vessel":  "YONG SHENG 151",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
@@ -24237,7 +24333,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "XIN JI 6",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30521"
     },
@@ -24249,7 +24345,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "XIN JI 6",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30521"
     },
@@ -24291,25 +24387,25 @@ const OCC_TUG_TASKS = [
     },
     {
         "id":  "TT-30518-1",
-        "tugId":  "VNL EXPLORER",
-        "from":  "2026-12-23 14:30",
-        "to":  "2026-12-23 15:30",
+        "tugId":  "VNL FUTURE",
+        "from":  "2026-12-23 14:10",
+        "to":  "2026-12-23 15:05",
         "type":  "tow_in",
         "vessel":  "GANGES",
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30518"
     },
     {
         "id":  "TT-30518-2",
         "tugId":  "VNL VOYAGER",
-        "from":  "2026-12-23 14:30",
-        "to":  "2026-12-23 15:30",
+        "from":  "2026-12-23 14:10",
+        "to":  "2026-12-23 15:05",
         "type":  "tow_in",
         "vessel":  "GANGES",
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30518"
     },
@@ -24340,24 +24436,24 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30516-1",
         "tugId":  "VNL FUTURE",
-        "from":  "2026-12-23 15:00",
-        "to":  "2026-12-23 16:00",
+        "from":  "2026-12-23 15:15",
+        "to":  "2026-12-23 16:15",
         "type":  "tow_in",
         "vessel":  "ZIM RUBY",
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30516"
     },
     {
         "id":  "TT-30516-2",
-        "tugId":  "VNL RUBY",
-        "from":  "2026-12-23 15:00",
-        "to":  "2026-12-23 16:00",
+        "tugId":  "VNL VOYAGER",
+        "from":  "2026-12-23 15:15",
+        "to":  "2026-12-23 16:15",
         "type":  "tow_in",
         "vessel":  "ZIM RUBY",
         "customer":  "ZIM VIETNAM LLC",
-        "status":  "planned",
+        "status":  "done",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30516"
     },
@@ -25449,7 +25545,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "SPRING GLORY/ FC",
         "customer":  "CÔNG TY TNHH TREE MARINE",
-        "status":  "planned",
+        "status":  "in_progress",
         "revenue":  "0 ₫",
         "linkJobId":  "2612-237"
     },
@@ -25461,7 +25557,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "SPRING GLORY/ FC",
         "customer":  "CÔNG TY TNHH TREE MARINE",
-        "status":  "planned",
+        "status":  "in_progress",
         "revenue":  "0 ₫",
         "linkJobId":  "2612-237"
     },
