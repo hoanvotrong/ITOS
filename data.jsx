@@ -11,7 +11,7 @@ const personById = id => PEOPLE.find(p => p.id === id);
 
 /* ============================================================
  * OCC — Operations Command Center (BOD view)
- * Xuất tự động từ database ETVNL lúc 2026-12-25 09:23 bởi scripts/export-occ-data.ps1
+ * Xuất tự động từ database ETVNL lúc 2026-12-25 14:17 bởi scripts/export-occ-data.ps1
  * Chạy lại script này để làm mới. XEM GHI CHÚ TODO rải rác bên dưới —
  * vài field (revenue, contract, pic, progress %, phân loại tug task)
  * còn là giá trị tạm/ước lượng, cần bổ sung nguồn dữ liệu thật.
@@ -25,7 +25,7 @@ const OCC_WINDOW = {
     "year":  2026,
     "todayDate":  25,
     "todayCol":  86,
-    "todayHour":  9.38
+    "todayHour":  14.28
 };
 
 const OCC_BERTHS = [
@@ -1938,7 +1938,7 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "LL JONO LIM \u0026 LL 3224 - CẬP",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          }
                      ],
@@ -2090,7 +2090,7 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "BOJOMA 2903 \u0026 FLY POWER 3003 - RỜI",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          }
                      ],
@@ -2123,15 +2123,15 @@ const OCC_JOBS = [
                    },
         "cargo":  {
                       "name":  "Than đá",
-                      "qty":  "8.312 MT",
+                      "qty":  "8.196 MT",
                       "op":  ""
                   },
         "berthId":  "BP 03",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
         "contract":  "",
         "pic":  "",
-        "status":  "in_progress",
-        "progress":  74,
+        "status":  "completed",
+        "progress":  99,
         "start":  "2026-12-20 10:30",
         "end":  "2026-12-24 14:00",
         "eta":  "2026-12-20 10:30",
@@ -2171,7 +2171,7 @@ const OCC_JOBS = [
                          {
                              "kind":  "khai_thac",
                              "label":  "HUB 16 \u0026 MASSIVE 5",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  true
                          },
                          {
@@ -2183,7 +2183,7 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "HUB 16 \u0026 MASSIVE 5 - RỜI",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          }
                      ],
@@ -2199,14 +2199,20 @@ const OCC_JOBS = [
                              "to":  "2026-12-23 06:00",
                              "qty":  "2.437 MT",
                              "device":  ""
+                         },
+                         {
+                             "from":  "2026-12-23 06:00",
+                             "to":  "2026-12-24 06:30",
+                             "qty":  "2.026 MT",
+                             "device":  ""
                          }
                      ],
         "equipment":  [
 
                       ],
         "qtyTotal":  "8.312 MT",
-        "qtyFinish":  "6.170 MT",
-        "qtyRemain":  "2.142 MT",
+        "qtyFinish":  "8.196 MT",
+        "qtyRemain":  "116 MT",
         "notes":  "",
         "risks":  [
 
@@ -2235,10 +2241,10 @@ const OCC_JOBS = [
         "contract":  "",
         "pic":  "",
         "status":  "in_progress",
-        "progress":  0,
-        "start":  "2026-12-24 18:00",
+        "progress":  7,
+        "start":  "2026-12-24 17:40",
         "end":  "2026-12-31 12:00",
-        "eta":  "2026-12-24 18:00",
+        "eta":  "2026-12-24 17:40",
         "etd":  "2026-12-31 12:00",
         "revenue":  "0 ₫",
         "resources":  [
@@ -2304,6 +2310,20 @@ const OCC_JOBS = [
                               "from":  "2026-12-24 16:10",
                               "to":  "2026-12-24 17:50",
                               "role":  "Hỗ trợ cập/rời phao"
+                          },
+                          {
+                              "type":  "crane",
+                              "id":  "Cẩu nổi VNL 09",
+                              "from":  "2026-12-24 23:30",
+                              "to":  "2026-12-25 06:00",
+                              "role":  "Làm hàng 3.200 MT"
+                          },
+                          {
+                              "type":  "crane",
+                              "id":  "Cẩu nổi VNL 08",
+                              "from":  "2026-12-24 23:30",
+                              "to":  "2026-12-25 06:00",
+                              "role":  "Làm hàng 3.300 MT"
                           }
                       ],
         "services":  [
@@ -2316,42 +2336,49 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "SPRING GLORY - CẬP",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "VNL09 - cập (BP03 -\u003e BP08)",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "VNL08 - cập (ODA - BP08)",
-                             "status":  "planned",
+                             "status":  "completed",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "VIET THUAN 215-05 - cập",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          }
                      ],
         "cargoOps":  [
                          {
-                             "from":  null,
-                             "to":  null,
-                             "qty":  "0 MT",
-                             "device":  ""
+                             "from":  "2026-12-24 23:30",
+                             "to":  "2026-12-25 06:00",
+                             "qty":  "3.200 MT",
+                             "device":  "VNL 09"
+                         },
+                         {
+                             "from":  "2026-12-24 23:30",
+                             "to":  "2026-12-25 06:00",
+                             "qty":  "3.300 MT",
+                             "device":  "VNL 08"
                          }
                      ],
         "equipment":  [
-
+                          "VNL 09",
+                          "VNL 08"
                       ],
         "qtyTotal":  "88.000 MT",
-        "qtyFinish":  "0 MT",
-        "qtyRemain":  "88.000 MT",
+        "qtyFinish":  "6.500 MT",
+        "qtyRemain":  "81.500 MT",
         "notes":  "",
         "risks":  [
 
@@ -3573,19 +3600,19 @@ const OCC_JOBS = [
                          {
                              "kind":  "dvhh",
                              "label":  "EPIC 05 - rời",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "VNL09 - rời (BP02 -\u003e BP03)",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          },
                          {
                              "kind":  "dvhh",
                              "label":  "SEAMELODY - RỜI",
-                             "status":  "in_progress",
+                             "status":  "completed",
                              "isMain":  false
                          }
                      ],
@@ -3704,7 +3731,7 @@ const OCC_JOBS = [
         "contract":  "",
         "pic":  "",
         "status":  "in_progress",
-        "progress":  33,
+        "progress":  42,
         "start":  "2026-12-19 15:25",
         "end":  "2026-12-31 12:00",
         "eta":  "2026-12-19 15:25",
@@ -3773,6 +3800,13 @@ const OCC_JOBS = [
                               "from":  "2026-12-23 06:00",
                               "to":  "2026-12-24 06:00",
                               "role":  "Làm hàng 5.400 MT"
+                          },
+                          {
+                              "type":  "crane",
+                              "id":  "Cẩu nổi FC 06",
+                              "from":  "2026-12-24 06:00",
+                              "to":  "2026-12-25 06:00",
+                              "role":  "Làm hàng 5.200 MT"
                           }
                       ],
         "services":  [
@@ -3819,14 +3853,20 @@ const OCC_JOBS = [
                              "to":  "2026-12-24 06:00",
                              "qty":  "5.400 MT",
                              "device":  "FC 06"
+                         },
+                         {
+                             "from":  "2026-12-24 06:00",
+                             "to":  "2026-12-25 06:00",
+                             "qty":  "5.200 MT",
+                             "device":  "FC 06"
                          }
                      ],
         "equipment":  [
                           "FC 06"
                       ],
         "qtyTotal":  "58.000 MT",
-        "qtyFinish":  "19.300 MT",
-        "qtyRemain":  "38.700 MT",
+        "qtyFinish":  "24.500 MT",
+        "qtyRemain":  "33.500 MT",
         "notes":  "",
         "risks":  [
 
@@ -3968,7 +4008,7 @@ const OCC_JOBS = [
         "contract":  "",
         "pic":  "",
         "status":  "in_progress",
-        "progress":  74,
+        "progress":  88,
         "start":  "2026-12-18 22:40",
         "end":  "2026-12-26 12:00",
         "eta":  "2026-12-18 22:40",
@@ -4092,14 +4132,20 @@ const OCC_JOBS = [
                              "to":  "2026-12-24 06:00",
                              "qty":  "7.800 MT",
                              "device":  ""
+                         },
+                         {
+                             "from":  "2026-12-24 06:00",
+                             "to":  "2026-12-25 06:00",
+                             "qty":  "7.500 MT",
+                             "device":  ""
                          }
                      ],
         "equipment":  [
 
                       ],
         "qtyTotal":  "55.000 MT",
-        "qtyFinish":  "40.800 MT",
-        "qtyRemain":  "14.200 MT",
+        "qtyFinish":  "48.300 MT",
+        "qtyRemain":  "6.700 MT",
         "notes":  "",
         "risks":  [
 
@@ -17853,8 +17899,8 @@ const OCC_DVHH = [
     {
         "id":  "DV-30534",
         "title":  "Lai dắt HIGHLINE 61 \u0026 HIGHLINE 55",
-        "from":  "2026-12-24 13:00",
-        "to":  "2026-12-24 13:30",
+        "from":  "2026-12-24 12:45",
+        "to":  "2026-12-24 13:20",
         "tugs":  [
                      "VNL RUBY"
                  ],
@@ -17865,14 +17911,14 @@ const OCC_DVHH = [
     {
         "id":  "DV-30532",
         "title":  "Lai dắt TTM HARVEST",
-        "from":  "2026-12-24 15:30",
-        "to":  "2026-12-24 16:30",
+        "from":  "2026-12-25 15:30",
+        "to":  "2026-12-25 16:30",
         "tugs":  [
                      "VNL EXPLORER",
                      "VNL RUBY"
                  ],
         "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
-        "status":  "completed",
+        "status":  "planned",
         "revenue":  "0 ₫"
     },
     {
@@ -24730,8 +24776,8 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30534-1",
         "tugId":  "VNL RUBY",
-        "from":  "2026-12-24 13:00",
-        "to":  "2026-12-24 13:30",
+        "from":  "2026-12-24 12:45",
+        "to":  "2026-12-24 13:20",
         "type":  "tow_in",
         "vessel":  "HIGHLINE 61 \u0026 HIGHLINE 55",
         "customer":  "CÔNG TY CỔ PHẦN HÀNG HẢI SÀI GÒN (SMC)",
@@ -24754,24 +24800,24 @@ const OCC_TUG_TASKS = [
     {
         "id":  "TT-30532-1",
         "tugId":  "VNL EXPLORER",
-        "from":  "2026-12-24 15:30",
-        "to":  "2026-12-24 16:30",
+        "from":  "2026-12-25 15:30",
+        "to":  "2026-12-25 16:30",
         "type":  "tow_in",
         "vessel":  "TTM HARVEST",
         "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
-        "status":  "done",
+        "status":  "planned",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30532"
     },
     {
         "id":  "TT-30532-2",
         "tugId":  "VNL RUBY",
-        "from":  "2026-12-24 15:30",
-        "to":  "2026-12-24 16:30",
+        "from":  "2026-12-25 15:30",
+        "to":  "2026-12-25 16:30",
         "type":  "tow_in",
         "vessel":  "TTM HARVEST",
         "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ TIẾP VẬN VÀ THƯƠNG MẠI SÀI GÒN CỬU LONG (SGCL)",
-        "status":  "done",
+        "status":  "planned",
         "revenue":  "0 ₫",
         "dvhhId":  "DV-30532"
     },
@@ -26271,7 +26317,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "VIET THUAN 80-07/ FC",
         "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ HÀNG HẢI SUNRISE",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "linkJobId":  "2612-048"
     },
@@ -26283,7 +26329,7 @@ const OCC_TUG_TASKS = [
         "type":  "tow_in",
         "vessel":  "VIET THUAN 80-07/ FC",
         "customer":  "CÔNG TY CỔ PHẦN DỊCH VỤ HÀNG HẢI SUNRISE",
-        "status":  "in_progress",
+        "status":  "done",
         "revenue":  "0 ₫",
         "linkJobId":  "2612-048"
     },
