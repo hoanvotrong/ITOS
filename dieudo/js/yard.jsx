@@ -493,7 +493,7 @@ const DdYardMapScreen = ({ go }) => {
                 <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 10, height: 10, border: "1px dashed #2563EB", borderRadius: 2, display: "inline-block" }}></i>Line có ổ cắm lạnh (B1–B3, giả định)</span>
               </div>
             </div>
-            <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", maxHeight: 760 }}>
+            <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12, overflowY: "scroll", maxHeight: 760, scrollbarGutter: "stable", scrollbarWidth: "auto", scrollbarColor: "#94A3B8 #E2E8F0" }}>
               {blk && (<>
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -520,6 +520,15 @@ const DdYardMapScreen = ({ go }) => {
               {selC && !placing && !multi && (
                 <div className="card" style={{ padding: 14, background: "var(--bg-canvas)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}><b className="mono" style={{ fontSize: 16 }}>{tlContFmt(selC.no)}</b><button className="icon-btn" onClick={() => setSel(null)}><Icon name="x" size={14}/></button></div>
+                  <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>{/* hàng nút để đầu khung: khung dài vẫn thấy Mở khoá */}
+                    <button className="btn btn-sm" onClick={() => setHist(selC.no)}>Lịch sử đầy đủ</button>
+                    {ydCanMove() && selC.inPort && !ydOpenLc(selC.no) && !selC.lock && <button className="btn btn-sm accent" onClick={() => setMoving({ conts: [selC] })}>Luân chuyển</button>}
+                    {ydCanMove() && selC.inPort && (selC.lock
+                      ? <button className="btn btn-sm" onClick={() => { if (!window.confirm(`Mở khoá ${tlContFmt(selC.no)}? Cont sẽ được đảo chuyển / luân chuyển lại bình thường.`)) return; ydSetLock(selC, false, DD_ME.id); refresh(); flash(`Đã mở khoá ${tlContFmt(selC.no)}`); }}>🔓 Mở khoá</button>
+                      : <button className="btn btn-sm" onClick={() => { const note = window.prompt(`Khoá ${tlContFmt(selC.no)} — không cho chuyển cho đến khi mở khoá.\nLý do (không bắt buộc):`, ""); if (note === null) return; ydSetLock(selC, true, DD_ME.id, note.trim()); refresh(); flash(`Đã khoá ${tlContFmt(selC.no)}`); }}>🔒 Khoá cont</button>)}
+                    {ydOpenLc(selC.no) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Đang trong lệnh {ydOpenLc(selC.no).id}</span>}
+                    {ydBlocked(selC) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Có cont đè phía trên: {tlContFmt(ydBlocked(selC))}</span>}
+                  </div>
                   <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "4px 10px", fontSize: 12.5, marginTop: 8 }}>
                     {selC.lock && <><span className="muted">Khoá</span><span style={{ color: "#B91C1C", fontWeight: 600 }}>🔒 Đang khoá · {ddPerson(selC.lock.by).name} · {selC.lock.at}{selC.lock.note ? ` · ${selC.lock.note}` : ""}</span></>}
                     <span className="muted">Vị trí</span><b className="mono">{selC.loc || "Chờ xếp bãi"}{ydConflict(selC.no) && <span style={{ color: "#B91C1C", fontFamily: "inherit", fontWeight: 600 }}> · cần xếp lại (trùng chỗ với {tlContFmt(ydConflict(selC.no))})</span>}</b>
@@ -532,15 +541,6 @@ const DdYardMapScreen = ({ go }) => {
                     <span className="muted">Số ngày lưu</span><span style={{ color: ddDwell(selC.gateInAt) >= 10 ? "var(--st-danger)" : ddDwell(selC.gateInAt) >= 5 ? "var(--st-warning)" : undefined, fontWeight: 600 }}>{ddDwell(selC.gateInAt)} ngày</span>
                     <span className="muted">Lệnh hãng tàu</span><span className="mono">{(window.DD_SHIP_ORDERS || []).filter(o => o.conts.includes(selC.no)).map(o => o.id).join(", ") || "—"}</span>
                     <span className="muted">Dịch vụ</span><span>{DD_VAS.filter(v => v.no === selC.no).map(v => `${v.type} ×${v.qty}`).join(", ") || "—"}</span>
-                  </div>
-                  <div className="row" style={{ gap: 8, marginTop: 10 }}>
-                    <button className="btn btn-sm" onClick={() => setHist(selC.no)}>Lịch sử đầy đủ</button>
-                    {ydCanMove() && selC.inPort && !ydOpenLc(selC.no) && !selC.lock && <button className="btn btn-sm accent" onClick={() => setMoving({ conts: [selC] })}>Luân chuyển</button>}
-                    {ydCanMove() && selC.inPort && (selC.lock
-                      ? <button className="btn btn-sm" onClick={() => { if (!window.confirm(`Mở khoá ${tlContFmt(selC.no)}? Cont sẽ được đảo chuyển / luân chuyển lại bình thường.`)) return; ydSetLock(selC, false, DD_ME.id); refresh(); flash(`Đã mở khoá ${tlContFmt(selC.no)}`); }}>🔓 Mở khoá</button>
-                      : <button className="btn btn-sm" onClick={() => { const note = window.prompt(`Khoá ${tlContFmt(selC.no)} — không cho chuyển cho đến khi mở khoá.\nLý do (không bắt buộc):`, ""); if (note === null) return; ydSetLock(selC, true, DD_ME.id, note.trim()); refresh(); flash(`Đã khoá ${tlContFmt(selC.no)}`); }}>🔒 Khoá cont</button>)}
-                    {ydOpenLc(selC.no) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Đang trong lệnh {ydOpenLc(selC.no).id}</span>}
-                    {ydBlocked(selC) && <span style={{ fontSize: 11.5, color: "var(--st-warning)" }}>Có cont đè phía trên: {tlContFmt(ydBlocked(selC))}</span>}
                   </div>
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 10, marginBottom: 4 }}>Lịch sử di chuyển</div>
                   {(selC.moves || []).slice(0, 6).map((m, i) => <div key={i} style={{ fontSize: 12, display: "flex", gap: 8 }}><span className="mono muted" style={{ width: 110 }}>{m.at}</span><span>{m.from} → <b className="mono">{m.to}</b>{m.note ? ` · ${m.note}` : ""}</span></div>)}

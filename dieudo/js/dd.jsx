@@ -161,6 +161,8 @@ const ddTallyReport = (j, kid) => ddLoadExcelJS().then(async ExcelJS => {
   const cus = ddCus(j.customer), cnt = { 20: 0, 40: 0, 45: 0 };
   rows.forEach(({ c }) => { const s = ddContSize(c); if (cnt[s] != null) cnt[s]++; });
   ws.getCell("C8").value = j.vessel && j.vessel !== "—" ? j.vessel : (k.mode === "out" && ddCDir(rows[0]?.c || {}, j) === "export" ? "XUẤT BÃI" : "");
+  /* tên sheet = tên sà lan (Excel: tối đa 31 ký tự, không có : \ / ? * [ ]) */
+  ws.name = String(ws.getCell("C8").value || j.id).replace(/[:\\/?*\[\]]/g, "-").replace(/^'+|'+$/g, "").trim().slice(0, 31) || j.id;
   ws.getCell("C9").value = ""; ws.getCell("C10").value = j.location || ""; ws.getCell("C11").value = cus.shortName || cus.name || "";
   ws.getCell("C12").value = `${k.mode === "in" ? "☑" : "☐"} Nhập\n Disch`; ws.getCell("C13").value = `${k.mode === "out" ? "☑" : "☐"} Xuất\n (Load)`;
   const ats = rows.map(x => x.r.at).filter(Boolean);
